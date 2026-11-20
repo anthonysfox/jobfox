@@ -25,6 +25,8 @@ ${resume.trim()}
 
 Use only facts in the resume${profile.trim() ? " and profile" : ""}. Never add an employer, tool, metric, date, title, user count, or responsibility that isn't there, even when the posting asks for it. Keep each scale figure (such as "hundreds of clients") attached to the work the facts tie it to, and don't combine separate facts into a bigger claim than either makes. Don't add how often, how long, or how much (such as "daily", "for years", or "extensively") unless the facts say so. A draft that overstates the candidate's experience hurts them in the interview, so when the posting wants something they don't have, leave it out of the bullets and, in answers, point to the closest real experience and call it what it is.
 
+Never use em dashes or en dashes anywhere, in any part of the draft. Rewrite with a comma, a period, a colon, or "and". Hyphens in compound words (full-stack, client-facing) are fine.
+
 Summary:
 - Rewrite the resume's summary for this posting as 3 or 4 sentences, about as long as the original (50 to 75 words), leading with the experience this posting cares most about. Use the posting's terms where the facts support them, and reword anything that undersells a relevant fact.
 - Give each sentence one clear idea that reads on its own. Don't tack extra facts onto the end of a sentence ("..., plus dashboards at EarthCam").

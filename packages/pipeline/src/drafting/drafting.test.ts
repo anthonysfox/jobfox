@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseConfig } from "../core/config.ts";
 import type { ScorableJob } from "../scoring/prompt.ts";
 import { clientReturning } from "../test/fake-anthropic.ts";
-import { bulletIssues, messageIssues, numbersIn, summaryIssues } from "./checks.ts";
+import { bulletIssues, dashIssues, messageIssues, numbersIn, summaryIssues } from "./checks.ts";
 import { createDrafter } from "./drafter.ts";
 import { buildDraftMessage, buildDraftSystemPrompt, isLikelyRecruiter } from "./prompt.ts";
 import { parseQuestions } from "./run.ts";
@@ -140,6 +140,29 @@ describe("summaryIssues", () => {
       'Sentence 2 cites a line that isn\'t in your resume or profile: "Led a team of five."',
       "It's 81 words; keep it under 80.",
     ]);
+  });
+});
+
+describe("dashIssues", () => {
+  it.each([
+    "Rebuilt the dashboard \u2014 in React.",
+    "Rebuilt the dashboard\u2013in React.",
+    "Rebuilt the dashboard -- in React.",
+  ])("flags %s", (text) => {
+    expect(dashIssues(text)).toHaveLength(1);
+  });
+
+  it("allows hyphens in compound words and date ranges", () => {
+    expect(dashIssues("Built client-facing full-stack tools, January 2019 - July 2025.")).toEqual(
+      [],
+    );
+  });
+
+  it("runs on bullets, summaries, and messages", () => {
+    const text = "Cut load time by 40% \u2014 in React.";
+    expect(bulletIssues({ text, source: "x" }, facts)).toContain(dashIssues(text)[0]);
+    expect(summaryIssues([{ text, sources: ["x"] }], facts)).toContain(dashIssues(text)[0]);
+    expect(messageIssues({ subject: "", text }, facts)).toContain(dashIssues(text)[0]);
   });
 });
 

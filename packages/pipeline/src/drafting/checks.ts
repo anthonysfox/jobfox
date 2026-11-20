@@ -67,7 +67,19 @@ export function bulletIssues(
     const repeated = resumeBullets(facts.resume).find((line) => overlap(bullet.text, line) >= 0.5);
     if (repeated) issues.push(`It repeats a bullet already on your resume: "${repeated}"`);
   }
-  return [...issues, ...numberIssues(bullet.text, facts)];
+  return [...issues, ...numberIssues(bullet.text, facts), ...dashIssues(bullet.text)];
+}
+
+/**
+ * Em and en dashes read as AI-written, so drafts never use them. The prompt
+ * says so too, but models still slip, so code checks. Hyphens are fine, in
+ * compound words and in date ranges ("January 2019 - July 2025"). "--" counts,
+ * since it's a typed em dash.
+ */
+export function dashIssues(text: string): string[] {
+  return /[\u2013\u2014]|--/.test(text)
+    ? ['It uses an em or en dash; rewrite it with a comma, period, or "and".']
+    : [];
 }
 
 const COMMON = new Set(
@@ -145,6 +157,7 @@ export function summaryIssues(sentences: SummarySentence[], facts: Facts): strin
       issues.push(`${label} has numbers its sources don't: ${unsupported.join(", ")}.`);
     }
   });
+  issues.push(...dashIssues(sentences.map((s) => s.text).join(" ")));
   const words = sentences.flatMap((s) => s.text.split(/\s+/)).filter(Boolean).length;
   if (words > MAX_SUMMARY_WORDS) {
     issues.push(`It's ${words} words; keep it under ${MAX_SUMMARY_WORDS}.`);
@@ -173,5 +186,6 @@ export function messageIssues(
       ? [`The subject is ${subjectWords} words; keep it under ${MAX_SUBJECT_WORDS}.`]
       : []),
     ...numberIssues(`${subject}\n${text}`, facts),
+    ...dashIssues(`${subject}\n${text}`),
   ];
 }

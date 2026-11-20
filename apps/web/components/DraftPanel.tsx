@@ -1,3 +1,4 @@
+import { dashIssues } from "@jobfox/pipeline/drafting/checks";
 import type { DraftBullet, DraftMessage, DraftSummary } from "@jobfox/pipeline/drafting/drafter";
 import { CopyButton } from "./CopyButton";
 import { DraftForm } from "./DraftForm";
@@ -111,6 +112,12 @@ export function DraftPanel({
                     <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">
                       {answer || <span className="text-stone-500">No answer drafted.</span>}
                     </p>
+                    {/* Answers have no stored issues, so this check runs when the page renders. */}
+                    {dashIssues(answer).map((issue) => (
+                      <p key={issue} className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                        Check this: {issue}
+                      </p>
+                    ))}
                   </div>
                 );
               })}
