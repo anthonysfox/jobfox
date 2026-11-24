@@ -80,6 +80,12 @@ async function writeMaster(contact: ReturnType<typeof contactFromEnv>): Promise<
   console.log(
     `Wrote ${file}: master resume, ${built.pages} page(s), spacing at ${Math.round(built.spacing * 100)}%.`,
   );
+  // The master is the resume as written, so losing a bullet to fit deserves a warning.
+  if (built.dropped > 0) {
+    console.warn(
+      `! ${built.dropped} bullet(s) left out to fit one page (lowest priority first). Shorten something in data/resume.md to keep them.`,
+    );
+  }
 }
 
 main().catch((error: unknown) => {
