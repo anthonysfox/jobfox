@@ -4,7 +4,14 @@ import type { ScorableJob } from "../scoring/prompt.ts";
 import { clientReturning } from "../test/fake-anthropic.ts";
 import { bulletIssues, dashIssues, messageIssues, numbersIn, summaryIssues } from "./checks.ts";
 import { createDrafter } from "./drafter.ts";
-import { buildDraftMessage, buildDraftSystemPrompt, isLikelyRecruiter } from "./prompt.ts";
+import { buildEvidence, parseProfile, parseResume } from "../resume/rules.ts";
+import { gateGapAnalysis } from "./gaps.ts";
+import {
+  buildDraftMessage,
+  buildDraftSystemPrompt,
+  formatGapAnalysis,
+  isLikelyRecruiter,
+} from "./prompt.ts";
 import { parseQuestions } from "./run.ts";
 
 const config = parseConfig({ adzuna: { searches: [{ what: "x" }] }, filters: {} }).drafting;
@@ -18,6 +25,19 @@ const profile = `- Demoed the features I built to 3 client teams.
 - Accuracy: I did not own requirements gathering.`;
 
 const facts = { resume, profile, entries: ["Experience"] };
+
+// The same resume as written on disk, with ID markers; parseResume strips them back to `resume`.
+const resumeSource = resume
+  .replace("load time by 40%.", "load time by 40%. <!-- id:exp_dash priority:1 -->")
+  .replace("1,200 customers.", "1,200 customers. <!-- id:exp_api priority:2 immutable -->");
+const parsed = parseResume(resumeSource);
+const profileSource = `## Work
+- Demos: demoed the features I built to 3 client teams.
+
+## Boundaries
+- Accuracy: I did not own requirements gathering.`;
+const evidence = buildEvidence(parsed, profileSource);
+const idFacts = { resume: parsed.text, profile: profileSource, entries: ["Experience"] };
 
 const job: ScorableJob = {
   companyName: "Acme",
@@ -202,21 +222,74 @@ describe("parseQuestions", () => {
 });
 
 describe("prompts", () => {
-  it("puts the resume, profile, and resume entries in the system prompt", () => {
-    const prompt = buildDraftSystemPrompt(resume, profile);
-    expect(prompt).toContain(`<resume>\n${resume}\n</resume>`);
-    expect(prompt).toContain(`<profile>\n${profile}\n</profile>`);
+  const system = (voice = "", profile = profileSource) =>
+    buildDraftSystemPrompt({
+      parsed,
+      profileEvidence: parseProfile(profile),
+      profile,
+      rules: { claimBoundaries: ["Never attach year counts to a technology."] },
+      voice,
+    });
+
+  it("shows resume and profile lines tagged with IDs, marks immutable bullets, and hides markers", () => {
+    const prompt = system();
+    expect(prompt).toContain("- [exp_dash] Rebuilt the **camera dashboard**");
+    expect(prompt).toContain("- [exp_api, immutable] Built a Node.js API");
+    expect(prompt).toContain(
+      "- [profile_demos] Demos: demoed the features I built to 3 client teams.",
+    );
+    expect(prompt).not.toContain("<!--");
     expect(prompt).toContain("from this list:\n- Experience\n");
   });
 
-  it("adds the candidate's voice for the message when there is one", () => {
-    const prompt = buildDraftSystemPrompt(resume, profile, "Warm, a little casual.");
-    expect(prompt).toContain("<voice>\nWarm, a little casual.\n</voice>");
-    expect(buildDraftSystemPrompt(resume, profile)).not.toContain("<voice>");
+  it("puts claim boundaries and the profile's rules in the limits", () => {
+    const limits = /<limits>([\s\S]*)<\/limits>/.exec(system())?.[1] ?? "";
+    expect(limits).toContain("Never attach year counts to a technology.");
+    expect(limits).toContain("I did not own requirements gathering.");
+    // Rules aren't evidence, so they get no ID.
+    expect(system()).not.toContain("[profile_accuracy]");
   });
 
-  it("leaves the profile out when there isn't one", () => {
-    expect(buildDraftSystemPrompt(resume, "")).not.toContain("<profile>");
+  it("adds the candidate's voice when there is one, and leaves the profile out when there isn't", () => {
+    expect(system("Warm, a little casual.")).toContain("<voice>\nWarm, a little casual.\n</voice>");
+    expect(system()).not.toContain("<voice>");
+    expect(system("", "")).not.toContain("<profile>");
+  });
+
+  it("gives the draft only verified posting phrases, plus bridges and gaps", () => {
+    const analysis = gateGapAnalysis(
+      {
+        roleCategory: "frontend_ui",
+        verifiedMatches: [
+          {
+            jdRequirement: "React",
+            exactJdPhrase: "React, TypeScript",
+            profileEvidenceId: "exp_dash",
+          },
+          { jdRequirement: "AWS", exactJdPhrase: "cloud-native AWS", profileEvidenceId: "exp_api" },
+        ],
+        adjacentBridges: [
+          { jdRequirement: "Kafka", closestProfileEquivalent: "Lambda API", evidenceId: "exp_api" },
+        ],
+        trueGaps: [
+          {
+            jdRequirement: "GraphQL",
+            normalizedTag: "graphql",
+            rawLabel: "GraphQL",
+            category: "framework",
+          },
+        ],
+      },
+      job.description ?? "",
+      new Set(evidence.keys()),
+    );
+    const block = formatGapAnalysis(analysis);
+    expect(block).toContain("Role category: frontend_ui");
+    expect(block).toContain("Allowed posting phrases:\n- React, TypeScript\nAdjacent");
+    expect(block).not.toContain("cloud-native AWS");
+    expect(block).toContain("- Kafka (closest: Lambda API [exp_api])");
+    expect(block).toContain("True gaps (don't claim these):\n- GraphQL");
+    expect(buildDraftMessage(job, [], undefined, analysis)).toContain("<gap_analysis>");
   });
 
   it("includes the job, the fit assessment, and numbered questions", () => {
@@ -242,6 +315,10 @@ describe("prompts", () => {
       "<poster>",
     );
     expect(buildDraftMessage(job, [], undefined)).not.toContain("<poster>");
+    // Detection reads the original posting, even when the cleaned one lost the agency line.
+    expect(
+      buildDraftMessage(job, [], undefined, undefined, "We hire on behalf of our client."),
+    ).toContain("<poster>");
   });
 
   it("leaves the fit assessment out for unscored jobs", () => {
@@ -252,24 +329,29 @@ describe("prompts", () => {
 describe("createDrafter", () => {
   const output = {
     summary: [
-      {
-        text: " Ships React dashboards. ",
-        sources: [" Demoed the features I built to 3 client teams. "],
-      },
-      { text: "", sources: [] },
+      { text: " Ships React dashboards. ", evidenceIds: [" profile_demos "] },
+      { text: "", evidenceIds: [] },
     ],
     rewrites: [
       {
+        bulletId: "exp_dash",
         text: "  Cut dashboard load time by 40% with a React and TypeScript rebuild. ",
-        source: "Rebuilt the camera dashboard in React and TypeScript, cutting load time by 40%.",
       },
-      { text: "Mentored 12 engineers.", source: "Mentored engineers." },
+      { bulletId: "exp_api", text: "Served 1,200 customers from a Lambda API." },
+      { bulletId: "exp_ghost", text: "Mentored engineers." },
     ],
     additions: [
       {
         text: "Demoed features to 3 client teams.",
-        source: "Demoed the features I built to 3 client teams.",
+        evidenceId: "profile_demos",
         entry: "Experience",
+      },
+    ],
+    bridgeTalkTracks: [
+      {
+        jdRequirement: "Kafka",
+        interviewTalkTrack:
+          " I haven't run Kafka in production. I built a Lambda API that handled bursts. ",
       },
     ],
     answers: [{ question: "Why do you want this job (reworded)?", answer: " Because… " }],
@@ -278,47 +360,64 @@ describe("createDrafter", () => {
       text: " Hi [hiring manager's name], I applied for the role and served 9,000 users. ",
     },
   };
+  const drafter = (client: ReturnType<typeof clientReturning>["client"]) =>
+    createDrafter({ client, facts: idFacts, systemPrompt: "SYSTEM", config, parsed, evidence });
+  const respond = (data: unknown, stop_reason = "end_turn") =>
+    clientReturning({ content: [{ type: "text", text: JSON.stringify(data) }], stop_reason });
 
-  it("sends a cached system prompt with structured output", async () => {
-    const { client, requests } = clientReturning({
-      content: [{ type: "text", text: JSON.stringify(output) }],
-      stop_reason: "end_turn",
-    });
-    await createDrafter({ client, facts, systemPrompt: "SYSTEM", config })(job, ["Why?"]);
+  it("sends a cached system prompt with structured output and the cleaned posting", async () => {
+    const { client, requests } = respond(output);
+    await drafter(client)(
+      { ...job, description: "React, TypeScript, AWS.\n\nBenefits:\n- Free lunch" },
+      ["Why?"],
+    );
 
     expect(requests[0]).toMatchObject({
       model: "claude-sonnet-5-5",
       system: [{ type: "text", text: "SYSTEM", cache_control: { type: "ephemeral" } }],
       output_config: { effort: "medium", format: { type: "json_schema" } },
     });
+    const content = (requests[0] as { messages: { content: string }[] }).messages[0]?.content;
+    expect(content).toContain("React, TypeScript, AWS.");
+    expect(content).not.toContain("Free lunch");
   });
 
-  it("checks each bullet and aligns answers to the questions asked", async () => {
-    const { client } = clientReturning({
-      content: [{ type: "text", text: JSON.stringify(output) }],
-      stop_reason: "end_turn",
-    });
-    const outcome = await createDrafter({ client, facts, systemPrompt: "SYSTEM", config })(job, [
+  it("resolves IDs to the lines they name and checks each part", async () => {
+    const { client } = respond(output);
+    const outcome = await drafter(client)(job, [
       "Why do you want this job?",
       "What's your notice period?",
     ]);
 
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.draft.bullets[0]).toMatchObject({
+    const [rewrite, immutable, ghost, addition] = outcome.draft.bullets;
+    expect(rewrite).toEqual({
+      id: "exp_dash",
       text: "Cut dashboard load time by 40% with a React and TypeScript rebuild.",
+      source: "Rebuilt the **camera dashboard** in React and TypeScript, cutting load time by 40%.",
       issues: [],
     });
-    expect(outcome.draft.bullets[1]?.issues).toEqual([
-      "The source line isn't in your resume.",
-      "Numbers not in your resume or profile: 12.",
-    ]);
-    expect(outcome.draft.bullets[2]).toMatchObject({ entry: "Experience", issues: [] });
+    expect(immutable?.issues).toEqual(["exp_api is immutable, so it stays exactly as written."]);
+    expect(ghost?.issues).toEqual(["exp_ghost isn't a bullet on your resume."]);
+    expect(addition).toMatchObject({
+      entry: "Experience",
+      evidenceId: "profile_demos",
+      source: "Demos: demoed the features I built to 3 client teams.",
+      issues: [],
+    });
     expect(outcome.draft.summary).toEqual({
       text: "Ships React dashboards.",
-      sources: ["Demoed the features I built to 3 client teams."],
+      sources: ["Demos: demoed the features I built to 3 client teams."],
       issues: [],
     });
+    expect(outcome.draft.talkTracks).toEqual([
+      {
+        jdRequirement: "Kafka",
+        interviewTalkTrack:
+          "I haven't run Kafka in production. I built a Lambda API that handled bursts.",
+      },
+    ]);
     // The model answered one of two questions; the second stays empty rather than shifting.
     expect(outcome.draft.answers).toEqual(["Because…", ""]);
     expect(outcome.draft.message).toEqual({
@@ -328,12 +427,23 @@ describe("createDrafter", () => {
     });
   });
 
+  it("flags a summary that cites evidence that doesn't exist", async () => {
+    const { client } = respond({
+      ...output,
+      summary: [{ text: "Ships dashboards.", evidenceIds: ["profile_demos", "profile_made_up"] }],
+    });
+    const outcome = await drafter(client)(job, []);
+    expect(outcome.ok && outcome.draft.summary?.issues).toEqual([
+      "It cites evidence that doesn't exist: profile_made_up.",
+    ]);
+  });
+
   it("reports truncated responses", async () => {
     const { client } = clientReturning({
       content: [{ type: "text", text: '{"bullets": [' }],
       stop_reason: "max_tokens",
     });
-    const outcome = await createDrafter({ client, facts, systemPrompt: "SYSTEM", config })(job, []);
+    const outcome = await drafter(client)(job, []);
     expect(outcome).toMatchObject({ ok: false, reason: "hit max_tokens" });
   });
 });

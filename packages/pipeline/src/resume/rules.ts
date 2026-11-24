@@ -82,6 +82,8 @@ export interface Evidence {
   id: string;
   text: string;
   from: "resume" | "profile";
+  /** For resume evidence that's a whole line: its index, so the prompt can tag it. */
+  line?: number;
 }
 
 export interface ParsedResume {
@@ -139,6 +141,12 @@ export function parseResume(raw: string): ParsedResume {
           })),
       };
       skills.push(group);
+      evidence.push({
+        id: group.id,
+        text: `${category}: ${group.items.map((i) => i.name).join(", ")}`,
+        from: "resume",
+        line: index,
+      });
       for (const s of group.items) evidence.push({ id: s.id, text: s.name, from: "resume" });
       return;
     }
@@ -156,7 +164,7 @@ export function parseResume(raw: string): ParsedResume {
         immutable: marker.immutable,
         marked: marker.id !== undefined,
       });
-      evidence.push({ id, text, from: "resume" });
+      evidence.push({ id, text, from: "resume", line: index });
       return;
     }
 
@@ -167,10 +175,28 @@ export function parseResume(raw: string): ParsedResume {
     const id = /summary|profile|about/i.test(section)
       ? unique("resume_summary", taken)
       : unique(`resume_${slug(section, 20)}_${slug(clean, 20)}`, taken);
-    evidence.push({ id, text: clean.trim(), from: "resume" });
+    evidence.push({ id, text: clean.trim(), from: "resume", line: index });
   });
 
   return { text: stripMarkers(raw), bullets, skills, evidence };
+}
+
+/**
+ * The resume as the drafting model sees it: no markers, and each citable line
+ * tagged with its ID, e.g. "- [exp_pf_core] Built PlaylistFox ...". Immutable
+ * bullets say so, so the model knows not to offer rewrites of them.
+ */
+export function resumeForPrompt(parsed: ParsedResume): string {
+  const lines = parsed.text.split("\n");
+  const immutable = new Set(parsed.bullets.filter((b) => b.immutable).map((b) => b.id));
+  for (const e of parsed.evidence) {
+    if (e.line === undefined) continue;
+    const tag = `[${e.id}${immutable.has(e.id) ? ", immutable" : ""}]`;
+    const line = lines[e.line] ?? "";
+    const item = LIST_ITEM.exec(line);
+    lines[e.line] = item ? `${item[1] ?? ""}${tag} ${item[2] ?? ""}` : `${tag} ${line}`;
+  }
+  return lines.join("\n");
 }
 
 // "**Laravel caching fix:** ..." or "Laravel caching fix: ...". A plain label

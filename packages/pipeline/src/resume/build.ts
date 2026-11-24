@@ -1,4 +1,5 @@
 import { renderResumePdf, type RenderedResume } from "./render.ts";
+import type { ResumeBullet } from "./rules.ts";
 import { tailorResume, type TailoredResume, type TailorOptions } from "./tailor.ts";
 
 /** How far the gaps between sections, entries, and bullets may grow to fill the page. */
@@ -25,10 +26,46 @@ type Built = RenderedResume & TailoredResume & { spacing: number };
  *
  * Only when nothing fits at normal spacing do the gaps shrink, down to
  * MIN_SPACING, so a resume slightly over a page stays on one.
+ *
+ * Last resort: if even that overflows, my own bullets come out one at a time,
+ * highest priority number first (the markers in resume.md), never an
+ * immutable one. Static priorities make the cut deterministic: the same draft
+ * always loses the same bullets.
  */
 export async function buildTailoredResume(
-  options: Omit<TailorOptions, "maxAdditions">,
+  options: Omit<TailorOptions, "maxAdditions" | "immutable" | "drop"> & {
+    /** The resume's bullets with IDs, priority, and the immutable flag (parseResume). */
+    resumeBullets?: ResumeBullet[];
+  },
 ): Promise<Built> {
+  const { resumeBullets: meta = [], ...rest } = options;
+  const immutable = meta.filter((b) => b.immutable).map((b) => b.text);
+  const tailorOptions = { ...rest, immutable };
+  const built = await fitWithContent(tailorOptions);
+  if (built) return built;
+
+  const droppable = meta
+    .filter((b) => !b.immutable)
+    // Highest number first; on a tie, the later bullet goes first.
+    .map((b, i) => ({ b, i }))
+    .sort((x, y) => y.b.priority - x.b.priority || y.i - x.i)
+    .map(({ b }) => b.text);
+  for (let count = 1; count <= droppable.length; count++) {
+    const drop = droppable.slice(0, count);
+    for (const summary of options.summary ? [options.summary, null] : [null]) {
+      const tailored = tailorResume({ ...tailorOptions, summary, maxAdditions: 0, drop });
+      const fitted = await fitPage(tailored, MIN_SPACING);
+      if (fitted) return fitted;
+    }
+  }
+
+  // Longer than a page even with every droppable bullet gone: leave it as it is.
+  const tailored = tailorResume({ ...tailorOptions, summary: null, maxAdditions: 0 });
+  return { ...tailored, ...(await renderResumePdf(tailored.markdown)), spacing: 1 };
+}
+
+/** The best fit with all of my bullets kept, or null if nothing fits one page. */
+async function fitWithContent(options: Omit<TailorOptions, "maxAdditions">): Promise<Built | null> {
   const available = options.bullets.filter(
     (b) => b.entry !== undefined && b.issues.length === 0,
   ).length;
@@ -42,9 +79,7 @@ export async function buildTailoredResume(
       }
     }
   }
-  // A resume longer than a page even at the tightest spacing stays as it is.
-  const tailored = tailorResume({ ...options, summary: null, maxAdditions: 0 });
-  return { ...tailored, ...(await renderResumePdf(tailored.markdown)), spacing: 1 };
+  return null;
 }
 
 /** The largest spacing from MAX_SPACING down to minSpacing that keeps one page, or null. */

@@ -109,7 +109,13 @@ describe("createScorer", () => {
       content: [
         {
           type: "text",
-          text: JSON.stringify({ fitScore: 140, summary: "x", strengths: [], gaps: [], gapTags: [] }),
+          text: JSON.stringify({
+            fitScore: 140,
+            summary: "x",
+            strengths: [],
+            gaps: [],
+            gapTags: [],
+          }),
         },
       ],
       stop_reason: "end_turn",

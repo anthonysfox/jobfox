@@ -46,15 +46,20 @@ _Screenshots use demo data with invented companies._
 
 ### Drafting
 
-For a job I'm applying to, I paste the application form's questions into the job page (or run `pnpm draft <job id>`). Claude (Sonnet 5.5) gets my resume, an optional profile (`data/profile.md`: more detail than fits on a resume, with accuracy notes such as "I built the configuration surface, not the AI detection"), the posting, and the scorer's strengths and gaps, and returns:
+For a job I'm applying to, I paste the application form's questions into the job page (or run `pnpm draft <job id>`). Drafting runs in two passes.
 
-- A summary rewritten for this posting, 2–3 sentences, each naming the resume or profile lines it's based on.
-- 3–6 of my resume bullets, rewritten to lead with what this posting cares about, each paired with the original line it came from.
-- Up to 5 new bullets from profile facts the resume leaves out, most relevant first, each naming its source line and the resume entry it goes under.
+**Pass 1, gap analysis (Haiku, cached).** The posting, cleaned of benefits lists and legal boilerplate, goes to the fast model with every fact from my resume and profile, each tagged with a stable ID. It sorts the posting's requirements into verified matches (an evidence ID plus the posting's exact wording), adjacent experience worth bridging in an interview, and true gaps under a fixed tag list (`graphql`, `aws_production_ops`, ...). Code then checks it: a match citing an ID that doesn't exist becomes a gap, and a phrase that isn't really in the original posting is dropped. The result is cached per job and prompt, so redrafting doesn't pay for it again (`--force` re-runs it).
+
+**Pass 2, the draft (Sonnet 5.5).** The writer gets my resume and profile with IDs, my claim limits, the scorer's strengths and gaps, and the gap analysis, and returns only what changes:
+
+- A summary rewritten for this posting, opening with a framing for the role category ("Frontend-focused full-stack engineer with 6+ years ..."), each sentence citing the evidence IDs it draws on.
+- 3 to 6 of my resume bullets rewritten to lead with what this posting cares about, each naming the bullet ID it replaces. It may borrow the posting's wording only from the verified phrases.
+- Up to 5 new bullets from profile facts the resume leaves out, most relevant first, each naming its evidence ID and the resume entry it goes under.
+- A two-sentence phone-screen talk track for each adjacent requirement: an honest "I haven't used it in production," then the closest problem I've solved.
 - An answer to each question, with bracketed placeholders such as `[your salary expectations]` where the resume doesn't have the facts.
-- A short message to the hiring manager (under 120 words, with a subject line) for email or LinkedIn after I apply, with the same number check as the bullets. It follows an optional `data/voice.md` describing how I write (tone, phrases I use, phrases I never use), which shapes style only; facts still come from the resume and profile. I send it myself.
+- A short message to the hiring manager (under 120 words, with a subject line) for email or LinkedIn after I apply. It follows an optional `data/voice.md` describing how I write, which shapes style only. I send it myself.
 
-Code then checks each bullet: a rewrite's original line must exist in my resume, a new bullet's source must exist in my resume or profile and its entry on my resume, no bullet may contain numbers that appear in neither, and a new bullet can't mostly restate one already on the resume (code compares their key words; the prompt alone didn't stop repeats). Each summary sentence's sources must exist, and its numbers must appear in those sources. Problems show next to the bullet. I edit what I keep and paste it into the real form myself.
+Code then checks everything. A rewrite must name a real, non-immutable bullet; a new bullet's evidence and entry must exist; no bullet or summary sentence may contain numbers its sources don't; a new bullet can't mostly restate one already on the resume. Then the resume text the model wrote (summary and bullets) is checked against my blocked words (`data/resume-rules.json`) and for em or en dashes. Only the failing fields are rewritten, by the fast model, up to twice; if they still fail, the draft is saved, marked as failed, and no PDF is built from it. The job page shows a **Gap & screen prep** report (also saved to `data/reports/` by `pnpm draft`), with gaps that recur across 3 or more scored postings highlighted. I edit what I keep and paste it into the real form myself.
 
 From a draft, the job page's **Tailored resume (PDF)** button (or `pnpm resume <job id>`) builds a one-page PDF of my resume with the tailored summary and rewrites swapped in, the most relevant first within each role, as many new bullets as fit on the page, and the skills the posting mentions listed first on each skills line. Email, phone, and links (such as a personal site) come from `RESUME_EMAIL`, `RESUME_PHONE`, and `RESUME_LINKS` in `.env`; editing `data/resume.md` instead would change the scoring prompt and re-score every job.
 
@@ -93,20 +98,20 @@ pnpm discover
 
 Without Adzuna keys, `discover` runs with HN and known boards only. Scoring needs `ANTHROPIC_API_KEY` in `.env` and a resume at `packages/pipeline/data/resume.md` (gitignored). Put your own scoring preferences in `packages/pipeline/data/preferences.md`, one per line; until then, scoring uses the example in `jobfox.config.ts`. They're kept out of the repo because they include pay.
 
-| Script           | What it does                                                         |
-| ---------------- | -------------------------------------------------------------------- |
-| `pnpm web`       | Dashboard on localhost:3000                                          |
-| `pnpm discover`  | Fetch, filter, store, print summary                                  |
-| `pnpm matches`   | Jobs to apply to, best fit first                                     |
-| `pnpm score`     | Embed and score new matches (`--limit N`)                            |
-| `--contract`     | On discover, matches, or score: contract roles only                  |
-| `pnpm draft ID`  | Draft bullets and answers for one job                                |
-| `pnpm resume ID` | Tailored resume PDF from the latest draft (no ID: the master resume) |
-| `pnpm label`     | Hand-label jobs for the eval (blind)                                 |
-| `pnpm eval`      | Measure the scorer (`--model X` to compare)                          |
-| `pnpm test`      | Vitest (no network, no database)                                     |
-| `pnpm check`     | Typecheck + lint + test                                              |
-| `pnpm db:studio` | Browse the database in Prisma Studio                                 |
+| Script           | What it does                                                               |
+| ---------------- | -------------------------------------------------------------------------- |
+| `pnpm web`       | Dashboard on localhost:3000                                                |
+| `pnpm discover`  | Fetch, filter, store, print summary                                        |
+| `pnpm matches`   | Jobs to apply to, best fit first                                           |
+| `pnpm score`     | Embed and score new matches (`--limit N`)                                  |
+| `--contract`     | On discover, matches, or score: contract roles only                        |
+| `pnpm draft ID`  | Draft bullets and answers for one job (`--force` re-runs the gap analysis) |
+| `pnpm resume ID` | Tailored resume PDF from the latest draft (no ID: the master resume)       |
+| `pnpm label`     | Hand-label jobs for the eval (blind)                                       |
+| `pnpm eval`      | Measure the scorer (`--model X` to compare)                                |
+| `pnpm test`      | Vitest (no network, no database)                                           |
+| `pnpm check`     | Typecheck + lint + test                                                    |
+| `pnpm db:studio` | Browse the database in Prisma Studio                                       |
 
 ## Design decisions
 
@@ -152,9 +157,21 @@ Without Adzuna keys, `discover` runs with HN and known boards only. Scoring need
 
 ### Drafting decisions
 
-**A stronger model for drafting than for scoring.** Scoring runs on hundreds of jobs, so it uses Haiku. Drafting runs on the few jobs I actually apply to, and the writing quality matters, so it uses Sonnet. A draft costs about two cents.
+**Two model slots: fast for extraction, strong for writing.** Scoring runs on hundreds of jobs and the gap analysis is extraction, so both use Haiku; field-level retries are one-line fixes, so they do too. Only the prose (summary, bullets, answers, message, talk tracks) uses Sonnet. `FAST_MODEL` and `WRITER_MODEL` in `.env` override the defaults. The static parts of every prompt (resume, profile, limits) come first and are cached; only the posting and its analysis vary.
 
-**Don't trust the model's claims about the resume; check them.** The prompt forbids inventing experience, but the real guard is in code: each bullet must quote the resume line it rewrites, so a program can confirm that line exists and that no new numbers appeared. Those checks are deterministic, cheap, and tested, and anything they flag is shown rather than silently dropped.
+**The writer returns a delta, keyed by ID.** Rewrites name the bullet they replace instead of copying it back, and claims cite evidence IDs instead of quoting lines. That keeps output short, and it means headers, dates, education, and immutable bullets never pass through the model at all: code assembles the resume around the delta.
+
+**IDs live in the resume file, as hidden markers.** `- Led the frontend modernization ... <!-- id:exp_ec_modernization priority:1 immutable -->`. A separate config with a copy of every bullet would drift from the resume; a marker moves with its line. Markers are stripped before anything reaches the model, the scorer, or the PDF, so adding them changed no scores. Skills and profile facts get IDs derived from their text. An immutable bullet (one with a metric whose credit I want worded exactly) is never offered for rewriting and never replaced, whatever the draft says.
+
+**The gap analysis is gated in code, not trusted.** Its job is to decide which posting keywords the resume may use, so a hallucinated match would inject a skill I don't have. Every cited ID is checked against the real set, and every "exact" phrase is checked as a substring of the original posting after normalizing whitespace (postings break lines mid-phrase). The posting the model sees is cleaned, but the check runs on the original, so cleaning can't make a phrase look real.
+
+**Blocked words are matched per token, and never stripped.** Each token gets its own pattern: inner dots, spaces, and hyphens are optional, and the edges can't touch a letter, so `Three.js` catches "ThreeJS" and "three js" while `Java` skips "JavaScript" and `RAG` skips "storage". Deleting a matched word would leave dangling commas, so the field is rewritten instead. Only text the model wrote is checked: an immutable bullet can't be rewritten, so a blocked word in one is caught once, before drafting, rather than looping retries that can't succeed. Talk tracks and answers aren't checked, since they may honestly name a gap ("I haven't used Kafka in production").
+
+**Retries are surgical.** When the summary or one bullet fails, only that field goes back, to the fast model, with the exact words to remove named. Rerunning the whole draft would cost several times more and could break fields that passed.
+
+**Recurring gaps are counted across every scored job.** The scorer tags gaps with the same fixed vocabulary, so `getRecurringSkillGaps` is a `GROUP BY` over all scored postings, not just the handful I draft. Fixed tags keep "GraphQL", "GraphQL APIs", and "Apollo" from splitting the count.
+
+**Don't trust the model's claims about the resume; check them.** The prompt forbids inventing experience, but the real guard is in code: each bullet must name the resume line it rewrites, so a program can confirm that line exists and that no new numbers appeared. Those checks are deterministic, cheap, and tested, and anything they flag is shown rather than silently dropped.
 
 **Answers are keyed to my questions by position.** The model's echo of each question is ignored, so a reworded or skipped question can't shift answers onto the wrong question.
 
@@ -162,7 +179,7 @@ Without Adzuna keys, `discover` runs with HN and known boards only. Scoring need
 
 **The summary is checked sentence by sentence.** A summary combines facts from several lines, which is where a draft is most likely to stretch: in testing, one moved "hundreds of clients" from the apps I rewrote onto "customer-facing work". Each sentence cites its own sources, so code can require its numbers to come from those lines, not just from somewhere on the resume. Numbers include spelled-out counts ("six years", "hundreds"), which a digits-only check would miss. A flagged summary is never used; the PDF keeps my original. The check can't judge meaning, so a claim with no number in it still needs my read.
 
-**The model ranks; code fits the page.** The tailored summary comes first, since it's what a reader sees first; if it alone overflows the page, the original is kept. New bullets come back in order of relevance, and the PDF builder adds them one at a time, rendering and counting pages, until the next one would spill onto a second page. Rendering takes milliseconds, so measuring is simpler and more exact than estimating text height. Once the content is settled, the gaps between sections and bullets grow until the page is full, so a resume with room to spare doesn't end two inches early. Spacing rather than type size: I tried growing the type, and even 4% rewrapped lines and left single words like "Linux" alone on a line. Only when nothing fits at normal spacing do the gaps shrink, down to 80%, so a resume a few lines over still prints on one page.
+**The model ranks; code fits the page.** The tailored summary comes first, since it's what a reader sees first; if it alone overflows the page, the original is kept. New bullets come back in order of relevance, and the PDF builder adds them one at a time, rendering and counting pages, until the next one would spill onto a second page. Rendering takes milliseconds, so measuring is simpler and more exact than estimating text height. Once the content is settled, the gaps between sections and bullets grow until the page is full, so a resume with room to spare doesn't end two inches early. Spacing rather than type size: I tried growing the type, and even 4% rewrapped lines and left single words like "Linux" alone on a line. Only when nothing fits at normal spacing do the gaps shrink, down to 80%, so a resume a few lines over still prints on one page. If even that overflows, my own bullets come out one at a time by their static priority (highest number first, never an immutable one), so the same draft always loses the same bullets.
 
 **Contact details never reach the model.** They're kept out of `data/resume.md`, which goes into every prompt, and are added only when the PDF is rendered.
 

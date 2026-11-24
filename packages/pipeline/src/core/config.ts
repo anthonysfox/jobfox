@@ -49,8 +49,13 @@ export const configSchema = z.object({
     .prefault({}),
   drafting: z
     .object({
-      /** Drafting is on demand, a few jobs a week, so a stronger writer is affordable. */
+      /**
+       * The writer: prose (summary, bullets, answers, message, interview talk
+       * tracks). Drafting is on demand, a few jobs a week, so a stronger model is affordable.
+       */
       model: z.string().default("claude-sonnet-5-5"),
+      /** Extraction and small fixes: the gap analysis pass and field-level retries. */
+      fastModel: z.string().default("claude-haiku-5-5"),
       effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
       /** Prefilled when a job has no draft yet; replace with the form's real questions. */
       defaultQuestions: z

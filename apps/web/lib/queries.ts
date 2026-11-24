@@ -7,8 +7,10 @@ import {
   storedMessageSchema,
   storedSummarySchema,
 } from "@jobfox/pipeline/drafting/drafter";
+import { storedGapReportSchema, storedValidationSchema } from "@jobfox/pipeline/drafting/report";
 import { containsPhrase } from "@jobfox/pipeline/lib/normalize";
 import { isCoreTitle, isTechTitle } from "@jobfox/pipeline/pipeline/filters";
+import { RULES_EXAMPLE_PATH, RULES_PATH } from "@jobfox/pipeline/resume/rules";
 import { findCurrentMatches, type MatchedJob } from "@jobfox/pipeline/pipeline/matches";
 import {
   PREFERENCES_PATH,
@@ -16,6 +18,7 @@ import {
   RESUME_PATH,
   VOICE_PATH,
 } from "@jobfox/pipeline/scoring/context";
+import { getRecurringSkillGaps } from "@jobfox/pipeline/scoring/gaps";
 import { spreadEvenly } from "@jobfox/pipeline/scoring/metrics";
 import { toVerdict, type Verdict } from "@jobfox/pipeline/scoring/scorer";
 import { db } from "./db";
@@ -26,6 +29,12 @@ export const config = parseConfig(userConfig);
 export const RESUME_FILE = path.join(process.cwd(), "../../packages/pipeline", RESUME_PATH);
 export const PROFILE_FILE = path.join(process.cwd(), "../../packages/pipeline", PROFILE_PATH);
 export const VOICE_FILE = path.join(process.cwd(), "../../packages/pipeline", VOICE_PATH);
+export const RULES_FILE = path.join(process.cwd(), "../../packages/pipeline", RULES_PATH);
+export const RULES_EXAMPLE_FILE = path.join(
+  process.cwd(),
+  "../../packages/pipeline",
+  RULES_EXAMPLE_PATH,
+);
 export const PREFERENCES_FILE = path.join(
   process.cwd(),
   "../../packages/pipeline",
@@ -162,6 +171,9 @@ export async function getJob(id: string) {
   // Older drafts have no summary; an unreadable one is treated the same way.
   const summary = storedSummarySchema.safeParse(latest?.summary);
   const message = storedMessageSchema.safeParse(latest?.message);
+  // Drafts from before gap analysis have neither.
+  const gapReport = storedGapReportSchema.safeParse(latest?.gapReport);
+  const validation = storedValidationSchema.safeParse(latest?.validation);
   const draft =
     latest && bullets?.success
       ? {
@@ -169,9 +181,14 @@ export async function getJob(id: string) {
           bullets: bullets.data,
           summary: summary.success ? summary.data : null,
           message: message.success ? message.data : null,
+          gapReport: gapReport.success ? gapReport.data : null,
+          validation: validation.success ? validation.data : null,
         }
       : undefined;
-  return { job, score: latestScore(job.scores), draft };
+  const recurringGaps = draft?.gapReport
+    ? new Set((await getRecurringSkillGaps(db)).map((g) => g.tag))
+    : new Set<string>();
+  return { job, score: latestScore(job.scores), draft, recurringGaps };
 }
 
 export const DEFAULT_LABEL_TARGET = 30;

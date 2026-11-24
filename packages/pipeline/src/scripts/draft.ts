@@ -6,9 +6,15 @@ import {
   storedMessageSchema,
   storedSummarySchema,
 } from "../drafting/drafter.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { formatGapReport, storedGapReportSchema } from "../drafting/report.ts";
 import { draftForJob } from "../drafting/run.ts";
+import { ResumeValidationExhaustedError } from "../drafting/validate.ts";
 import { createDb } from "../lib/db.ts";
-import { readProfile, readResume, readVoice } from "../scoring/context.ts";
+import { readRules } from "../resume/rules.ts";
+import { readProfile, readResumeSource, readVoice } from "../scoring/context.ts";
+import { getRecurringSkillGaps } from "../scoring/gaps.ts";
 
 /*
  * Draft tailored resume bullets and answers for one job. The dashboard's job
@@ -16,6 +22,7 @@ import { readProfile, readResume, readVoice } from "../scoring/context.ts";
  *
  *   pnpm draft <job id>
  *   pnpm draft <job id> -q "Why do you want to work here?" -q "Describe a hard bug."
+ *   pnpm draft <job id> --force    (re-run the cached gap analysis)
  */
 
 async function main(): Promise<void> {
@@ -34,13 +41,38 @@ async function main(): Promise<void> {
       db,
       client: new Anthropic(),
       config,
-      resume: readResume(),
+      resume: readResumeSource(),
       profile: readProfile(),
       voice: readVoice(),
+      rules: readRules(),
       jobId,
       questions,
+      force: process.argv.includes("--force"),
+    }).catch((error: unknown) => {
+      if (error instanceof ResumeValidationExhaustedError) {
+        for (const v of error.violations)
+          console.error(
+            `  ! ${v.label}: ${[...v.blocked, ...(v.dashes ? ["dash"] : [])].join(", ")}`,
+          );
+        throw new Error(`${error.message} (draft ${error.savedDraftId ?? "not saved"})`);
+      }
+      throw error;
     });
     if (!result.ok) throw new Error(`Couldn't draft: ${result.reason}`);
+
+    const report = storedGapReportSchema.safeParse(result.draft.gapReport).data;
+    if (report) {
+      const recurring = new Set((await getRecurringSkillGaps(db)).map((g) => g.tag));
+      const job = await db.job.findUniqueOrThrow({
+        where: { id: jobId },
+        include: { company: true },
+      });
+      const markdown = formatGapReport(`${job.title} at ${job.company.name}`, report, recurring);
+      const file = path.join("data/reports", `${jobId}.md`);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, markdown);
+      console.log(`\n${markdown}\nSaved the gap report to ${file}.`);
+    }
 
     const summary = storedSummarySchema.nullable().parse(result.draft.summary);
     if (summary) {

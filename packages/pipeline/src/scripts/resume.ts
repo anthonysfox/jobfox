@@ -6,7 +6,9 @@ import { storedBulletsSchema, storedSummarySchema } from "../drafting/drafter.ts
 import { createDb } from "../lib/db.ts";
 import { buildTailoredResume } from "../resume/build.ts";
 import { contactFromEnv, resumeFileName } from "../resume/tailor.ts";
-import { readResume } from "../scoring/context.ts";
+import { storedGapReportSchema, storedValidationSchema } from "../drafting/report.ts";
+import { parseResume, resumeProblems, readRules } from "../resume/rules.ts";
+import { readResumeSource } from "../scoring/context.ts";
 
 /*
  * Write a tailored resume PDF for one job from its latest draft. No model
@@ -34,10 +36,16 @@ async function main(): Promise<void> {
     if (!job) throw new Error("Job not found.");
     const [draft] = job.drafts;
     if (!draft) throw new Error(`No draft for this job yet. Run pnpm draft ${jobId} first.`);
+    if (storedValidationSchema.safeParse(draft.validation).data?.ok === false) {
+      throw new Error("This draft failed the resume rules after retries. Redraft it first.");
+    }
 
-    const resume = readResume();
+    const parsed = parseResume(readResumeSource());
+    const resume = parsed.text;
     const tailored = await buildTailoredResume({
       resume,
+      resumeBullets: parsed.bullets,
+      roleCategory: storedGapReportSchema.safeParse(draft.gapReport).data?.analysis.roleCategory,
       bullets: storedBulletsSchema.parse(draft.bullets),
       summary: storedSummarySchema.nullable().parse(draft.summary),
       posting: job.description ?? "",
@@ -47,7 +55,7 @@ async function main(): Promise<void> {
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(file, tailored.pdf);
     console.log(
-      `Wrote ${file}: ${tailored.summarized ? "tailored summary, " : ""}${tailored.replaced} rewritten bullets, ${tailored.added} new, ${tailored.pages} page(s), spacing at ${Math.round(tailored.spacing * 100)}%.`,
+      `Wrote ${file}: ${tailored.summarized ? "tailored summary, " : ""}${tailored.replaced} rewritten bullets, ${tailored.added} new, ${tailored.pages} page(s), spacing at ${Math.round(tailored.spacing * 100)}%${tailored.dropped ? `, ${tailored.dropped} bullet(s) left out to fit` : ""}.`,
     );
   } finally {
     await db.$disconnect();
@@ -56,8 +64,16 @@ async function main(): Promise<void> {
 
 /** The master resume, untailored: same layout and page fit, contact details added. */
 async function writeMaster(contact: ReturnType<typeof contactFromEnv>): Promise<void> {
-  const resume = readResume();
-  const built = await buildTailoredResume({ resume, bullets: [], posting: "", contact });
+  const parsed = parseResume(readResumeSource());
+  for (const problem of resumeProblems(parsed, readRules())) console.warn(`! ${problem}`);
+  const resume = parsed.text;
+  const built = await buildTailoredResume({
+    resume,
+    bullets: [],
+    posting: "",
+    contact,
+    resumeBullets: parsed.bullets,
+  });
   const file = path.join(OUT_DIR, resumeFileName(resume, "", ""));
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(file, built.pdf);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DraftBullet } from "../drafting/drafter.ts";
 import { buildTailoredResume, MAX_SPACING, MIN_SPACING } from "./build.ts";
 import { inlineRuns, renderResumePdf, splitDates } from "./render.ts";
+import { parseResume, type RoleCategory } from "./rules.ts";
 import {
   contactFromEnv,
   contactLines,
@@ -324,5 +325,116 @@ describe("renderResumePdf", () => {
     const { pdf, pages } = await renderResumePdf(resume);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(pages).toBe(1);
+  });
+});
+
+describe("IDs, roles, and immutable bullets", () => {
+  const source = `# Sam Doe
+
+Emerson, NJ
+
+## Technical skills
+- **Languages:** TypeScript, PHP
+- **Frontend:** React, Next.js
+- **Backend & APIs:** Node.js, REST
+- **AI & Practices:** MCP, Vercel AI SDK
+
+## Experience
+
+### Acme - New York, NY
+**Software Engineer**, January 2019 - July 2025
+- Led the frontend rebuild, cutting load time from 60+ seconds to under 2. <!-- id:exp_mod priority:1 immutable -->
+- Built the alert dashboard in Laravel. <!-- id:exp_alert priority:2 -->
+- Onboarded engineers onto the codebase. <!-- id:exp_onboard priority:9 -->
+- Automated internal workflows. <!-- id:exp_auto priority:5 -->`;
+  const parsed = parseResume(source);
+  const skillOrder = (markdown: string) =>
+    [...markdown.matchAll(/^- \*\*([^:*]+):\*\*/gm)].map((m) => m[1]);
+
+  it("orders skills categories for the role, with Languages rarely first", () => {
+    const tailor = (roleCategory?: RoleCategory) =>
+      skillOrder(
+        tailorResume({ resume: parsed.text, bullets: [], posting: "", roleCategory }).markdown,
+      );
+    expect(tailor()).toEqual(["Languages", "Frontend", "Backend & APIs", "AI & Practices"]);
+    expect(tailor("fullstack")).toEqual([
+      "Frontend",
+      "Backend & APIs",
+      "AI & Practices",
+      "Languages",
+    ]);
+    expect(tailor("ai_llm")).toEqual(["AI & Practices", "Backend & APIs", "Frontend", "Languages"]);
+    expect(tailor("forward_deployed")[0]).toBe("Backend & APIs");
+  });
+
+  it("never replaces an immutable bullet, even with an unflagged rewrite", () => {
+    const immutable = parsed.bullets.filter((b) => b.immutable).map((b) => b.text);
+    const { markdown, replaced } = tailorResume({
+      resume: parsed.text,
+      posting: "",
+      immutable,
+      bullets: [
+        { text: "Rewrote the frontend.", source: immutable[0] ?? "", issues: [] },
+        {
+          text: "Shipped alerts in Laravel.",
+          source: "Built the alert dashboard in Laravel.",
+          issues: [],
+        },
+      ],
+    });
+    expect(replaced).toBe(1);
+    expect(markdown).toContain(
+      "- Led the frontend rebuild, cutting load time from 60+ seconds to under 2.",
+    );
+    expect(markdown).toContain("- Shipped alerts in Laravel.");
+    expect(markdown).not.toContain("Rewrote the frontend.");
+  });
+
+  it("drops mutable bullets by priority, highest number first, only when nothing else fits", async () => {
+    // The smallest resume that runs onto a second page even at the tightest spacing.
+    let long = parsed.text;
+    for (
+      let lines = 30;
+      (await renderResumePdf(long, { spacing: MIN_SPACING })).pages < 2;
+      lines++
+    ) {
+      const filler = Array.from({ length: lines }, (_, i) => `- Existing line ${i}.`).join("\n");
+      long = `${parsed.text}\n\n## Projects\n${filler}`;
+    }
+
+    const result = await buildTailoredResume({
+      resume: long,
+      posting: "",
+      bullets: [],
+      resumeBullets: parsed.bullets,
+    });
+    expect(result.pages).toBe(1);
+    expect(result.dropped).toBeGreaterThan(0);
+    const kept = (text: string) => result.markdown.includes(text);
+    // Priority 9 goes first, then 5; the immutable bullet always stays.
+    expect(kept("Onboarded engineers onto the codebase.")).toBe(false);
+    expect(kept("Led the frontend rebuild, cutting load time from 60+ seconds to under 2.")).toBe(
+      true,
+    );
+    if (result.dropped === 1) expect(kept("Automated internal workflows.")).toBe(true);
+
+    // Deterministic: the same input loses the same bullets.
+    const again = await buildTailoredResume({
+      resume: long,
+      posting: "",
+      bullets: [],
+      resumeBullets: parsed.bullets,
+    });
+    expect(again.markdown).toBe(result.markdown);
+  });
+
+  it("keeps every bullet when the page fits", async () => {
+    const result = await buildTailoredResume({
+      resume: parsed.text,
+      posting: "",
+      bullets: [],
+      resumeBullets: parsed.bullets,
+    });
+    expect(result.dropped).toBe(0);
   });
 });

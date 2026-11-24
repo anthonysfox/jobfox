@@ -116,7 +116,9 @@ export default defineConfig({
   },
 
   drafting: {
-    model: "claude-sonnet-5-5",
+    // WRITER_MODEL and FAST_MODEL in .env override these, to try other models without editing code.
+    model: process.env.WRITER_MODEL || "claude-sonnet-5-5",
+    fastModel: process.env.FAST_MODEL || "claude-haiku-5-5",
     effort: "medium",
   },
 

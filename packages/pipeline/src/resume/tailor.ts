@@ -2,6 +2,7 @@ import { comparable } from "../drafting/checks.ts";
 import type { DraftBullet, DraftSummary } from "../drafting/drafter.ts";
 import { containsPhrase } from "../lib/normalize.ts";
 import { LIST_ITEM, listEntries } from "./entries.ts";
+import type { RoleCategory } from "./rules.ts";
 
 /*
  * Builds a tailored copy of my resume Markdown from a draft, with plain string
@@ -15,7 +16,11 @@ import { LIST_ITEM, listEntries } from "./entries.ts";
  *   (most relevant first), then any new bullets for that entry, then the
  *   untouched lines in their original order. New bullets are used in the
  *   draft's order up to maxAdditions, so the caller can fit the page.
- * - In the skills section, skills the posting mentions move to the front of their line.
+ * - In the skills section, skills the posting mentions move to the front of
+ *   their line, and the lines are ordered for the role category, so a
+ *   frontend role leads with Frontend and Languages rarely comes first.
+ * - Immutable bullets are never replaced, whatever the draft says, and bullets
+ *   listed in `drop` are left out (the last resort for fitting one page).
  * - Contact details, which stay out of the resume file the model sees, join
  *   the line under my name, which is split in two: how to reach me
  *   (location, phone, email), then links.
@@ -32,6 +37,12 @@ export interface TailorOptions {
   contact?: string[];
   /** How many new bullets to use, most relevant first. Defaults to all. */
   maxAdditions?: number;
+  /** From the gap analysis; orders the skills lines. */
+  roleCategory?: RoleCategory | undefined;
+  /** Texts of immutable bullets, which no rewrite may replace. */
+  immutable?: string[];
+  /** Texts of resume bullets to leave out. */
+  drop?: string[];
 }
 
 export interface TailoredResume {
@@ -42,6 +53,8 @@ export interface TailoredResume {
   added: number;
   /** Whether the tailored summary was used. */
   summarized: boolean;
+  /** How many resume bullets were left out to fit the page. */
+  dropped: number;
 }
 
 const SUMMARY_HEADING = /^## (summary|profile|about)\b/i;
@@ -50,6 +63,8 @@ const SKILL_LINE = /^(\s*[-*]\s+\*\*[^*]+\*\*\s*)(.+)$/;
 
 interface Line {
   text: string;
+  /** Left out of the output (see TailorOptions.drop). */
+  dropped?: boolean;
   /** The entry this list item belongs to, if any. */
   entry?: string | undefined;
   /** Position of the drafted bullet that replaced this line, if any. */
@@ -64,6 +79,25 @@ function orderSkills(items: string, posting: string): string {
   return [...skills.filter(mentioned), ...skills.filter((s) => !mentioned(s))].join(", ");
 }
 
+/**
+ * Skills categories in order of what each kind of role reads first, matched by
+ * keyword against the category name. Unmatched categories keep their order
+ * after the matched ones.
+ */
+const SKILL_ORDER: Record<RoleCategory, RegExp[]> = {
+  frontend_ui: [/front/i, /lang/i, /back|api/i, /data|cloud/i, /\bai\b/i],
+  fullstack: [/front/i, /back|api/i, /data|cloud/i, /\bai\b/i, /lang/i],
+  ai_llm: [/\bai\b/i, /back|api/i, /data|cloud/i, /front/i, /lang/i],
+  forward_deployed: [/back|api/i, /front/i, /\bai\b/i, /data|cloud/i, /lang/i],
+  product: [/front/i, /back|api/i, /\bai\b/i, /data|cloud/i, /lang/i],
+};
+
+function skillRank(line: string, role: RoleCategory): number {
+  const category = SKILL_LINE.exec(line)?.[1] ?? "";
+  const index = SKILL_ORDER[role].findIndex((pattern) => pattern.test(category));
+  return index === -1 ? SKILL_ORDER[role].length : index;
+}
+
 export function tailorResume({
   resume,
   bullets,
@@ -71,7 +105,13 @@ export function tailorResume({
   posting,
   contact = [],
   maxAdditions = Infinity,
+  roleCategory,
+  immutable = [],
+  drop = [],
 }: TailorOptions): TailoredResume {
+  const locked = new Set(immutable.map(comparable));
+  const dropping = new Set(drop.map(comparable));
+  let dropped = 0;
   const usable = bullets
     .map((bullet, rank) => ({ bullet, rank, source: comparable(bullet.source) }))
     .filter((b) => b.bullet.issues.length === 0 && b.source.length > 0);
@@ -119,6 +159,11 @@ export function tailorResume({
     }
 
     const key = comparable(content);
+    if (dropping.has(key)) {
+      dropped++;
+      return { text, entry, dropped: true };
+    }
+    if (locked.has(key)) return { text, entry };
     // The source may quote part of a line; require it to cover most of the line.
     const match = rewrites.find(
       (b) => !used.has(b.rank) && key.includes(b.source) && b.source.length >= key.length / 2,
@@ -127,6 +172,22 @@ export function tailorResume({
     used.add(match.rank);
     return { text: `${marker}${match.bullet.text}`, rank: match.rank, entry };
   });
+
+  // Order the skills lines for the role (a stable sort keeps ties in place).
+  if (roleCategory) {
+    let inSkills = false;
+    const skillIndexes: number[] = [];
+    resumeLines.forEach((text, i) => {
+      if (text.startsWith("## ")) inSkills = text.toLowerCase().includes("skill");
+      if (inSkills && SKILL_LINE.test(text)) skillIndexes.push(i);
+    });
+    const ordered = skillIndexes
+      .map((i) => lines[i] as Line)
+      .sort((a, b) => skillRank(a.text, roleCategory) - skillRank(b.text, roleCategory));
+    skillIndexes.forEach((lineIndex, k) => {
+      lines[lineIndex] = ordered[k] as Line;
+    });
+  }
 
   // Reorder each run of consecutive list items: replaced first by rank, then
   // new bullets for the entry, then the rest in their original order.
@@ -152,6 +213,7 @@ export function tailorResume({
     run = [];
   };
   for (const line of lines) {
+    if (line.dropped) continue;
     if (LIST_ITEM.test(line.text)) {
       run.push(line);
     } else {
@@ -161,7 +223,7 @@ export function tailorResume({
   }
   flush();
 
-  return { markdown: out.join("\n"), replaced: used.size, added, summarized };
+  return { markdown: out.join("\n"), replaced: used.size, added, summarized, dropped };
 }
 
 const LINK = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/;

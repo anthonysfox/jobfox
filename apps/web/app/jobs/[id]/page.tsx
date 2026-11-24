@@ -79,6 +79,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
       <DraftPanel
         jobId={job.id}
+        title={`${job.title} at ${job.company.name}`}
+        recurringGaps={found.recurringGaps}
         draft={draft}
         defaultQuestions={config.drafting.defaultQuestions}
       />

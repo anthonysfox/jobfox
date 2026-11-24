@@ -2,11 +2,13 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { draftForJob, parseQuestions } from "@jobfox/pipeline/drafting/run";
+import { ResumeValidationExhaustedError } from "@jobfox/pipeline/drafting/validate";
+import { readRules } from "@jobfox/pipeline/resume/rules";
 import { pastedJobSchema, savePastedJob } from "@jobfox/pipeline/pipeline/manual";
 import {
   loadScoringContext,
   readProfile,
-  readResume,
+  readResumeSource,
   readVoice,
 } from "@jobfox/pipeline/scoring/context";
 import { createLocalEmbedder, type Embedder } from "@jobfox/pipeline/scoring/embed";
@@ -15,7 +17,25 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { config, PREFERENCES_FILE, PROFILE_FILE, RESUME_FILE, VOICE_FILE } from "@/lib/queries";
+import {
+  config,
+  PREFERENCES_FILE,
+  PROFILE_FILE,
+  RESUME_FILE,
+  RULES_EXAMPLE_FILE,
+  RULES_FILE,
+  VOICE_FILE,
+} from "@/lib/queries";
+
+/** The files drafting reads, fresh each time so edits apply without a restart. */
+function draftInputs() {
+  return {
+    resume: readResumeSource(RESUME_FILE),
+    profile: readProfile(PROFILE_FILE),
+    voice: readVoice(VOICE_FILE),
+    rules: readRules(RULES_FILE, RULES_EXAMPLE_FILE),
+  };
+}
 
 // Server actions are POST endpoints, even on localhost, so validate what comes in.
 const jobId = z.string().min(1).max(64);
@@ -67,14 +87,14 @@ export async function generateDraft(
       db,
       client: new Anthropic(),
       config,
-      resume: readResume(RESUME_FILE),
-      profile: readProfile(PROFILE_FILE),
-      voice: readVoice(VOICE_FILE),
+      ...draftInputs(),
       jobId: jobId.parse(id),
       questions,
     });
     if (!result.ok) return { error: `Couldn't draft: ${result.reason}.` };
   } catch (error) {
+    // The rejected draft was saved, so show it alongside the error.
+    if (error instanceof ResumeValidationExhaustedError) refresh();
     return { error: error instanceof Error ? error.message : "Drafting failed." };
   }
   refresh();
@@ -151,9 +171,7 @@ export async function addPastedJob(_previous: PasteState, formData: FormData): P
       db,
       client,
       config,
-      resume: readResume(RESUME_FILE),
-      profile: readProfile(PROFILE_FILE),
-      voice: readVoice(VOICE_FILE),
+      ...draftInputs(),
       jobId: id,
       questions,
     });

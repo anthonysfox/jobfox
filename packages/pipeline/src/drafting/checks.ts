@@ -76,10 +76,10 @@ export function bulletIssues(
  * compound words and in date ranges ("January 2019 - July 2025"). "--" counts,
  * since it's a typed em dash.
  */
+export const DASH_ISSUE = 'It uses an em or en dash; rewrite it with a comma, period, or "and".';
+
 export function dashIssues(text: string): string[] {
-  return /[\u2013\u2014]|--/.test(text)
-    ? ['It uses an em or en dash; rewrite it with a comma, period, or "and".']
-    : [];
+  return /[\u2013\u2014]|--/.test(text) ? [DASH_ISSUE] : [];
 }
 
 const COMMON = new Set(
