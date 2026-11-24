@@ -97,6 +97,7 @@ model Job {
   scores            JobScore[]
   label             JobLabel?
   drafts            ApplicationDraft[]
+  gapAnalyses       GapAnalysis[]
   status            JobStatus                   @default(NEW)
   statusChangedAt   DateTime?
 
@@ -145,6 +146,8 @@ model JobScore {
   summary    String
   strengths  String[]
   gaps       String[]
+  /// The gaps as fixed tags (GAP_TAGS in resume/rules.ts), so recurring gaps count up across postings.
+  gapTags    String[] @default([])
   createdAt  DateTime @default(now())
 
   @@unique([jobId, resumeHash, model])
@@ -190,7 +193,28 @@ model ApplicationDraft {
   /// { text, issues }: a note to the hiring manager. Null on older drafts.
   message    Json?
   costUsd    Float?
+  /// The gap and screen prep report: the checked gap analysis plus interview talk tracks.
+  gapReport  Json?
+  /// { ok, violations, retries }: the blocked word and dash checks on resume text.
+  /// ok is false when retries ran out; the draft is kept for review but no PDF is built.
+  validation Json?
   createdAt  DateTime @default(now())
 
   @@index([jobId, createdAt])
+}
+
+/// A cached gap analysis (the first, cheaper pass before drafting), one per job
+/// and prompt. promptHash covers the resume, profile, and rules, so editing any of them re-runs it.
+model GapAnalysis {
+  id         String   @id @default(cuid())
+  jobId      String
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  promptHash String
+  model      String
+  /// The analysis after the code checks (GapAnalysisResult in drafting/gaps.ts).
+  result     Json
+  costUsd    Float?
+  createdAt  DateTime @default(now())
+
+  @@unique([jobId, promptHash, model])
 }

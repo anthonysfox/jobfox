@@ -3,6 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { JobfoxConfig } from "../core/config.ts";
 import { readStructured } from "../lib/structured.ts";
+import { GAP_TAG_ENUM, type GapTag } from "../resume/rules.ts";
 import { buildJobMessage, type ScorableJob } from "./prompt.ts";
 
 export const fitSchema = z.object({
@@ -10,6 +11,7 @@ export const fitSchema = z.object({
   summary: z.string(),
   strengths: z.array(z.string()),
   gaps: z.array(z.string()),
+  gapTags: z.array(GAP_TAG_ENUM),
 });
 
 export type Verdict = "STRONG" | "POSSIBLE" | "WEAK";
@@ -19,6 +21,7 @@ export interface Fit {
   summary: string;
   strengths: string[];
   gaps: string[];
+  gapTags: GapTag[];
 }
 
 export type ScoreOutcome =
@@ -69,6 +72,7 @@ export function createScorer({ client, systemPrompt, config }: ScorerOptions) {
         summary: parsed.summary.trim(),
         strengths: parsed.strengths.slice(0, 4),
         gaps: parsed.gaps.slice(0, 4),
+        gapTags: [...new Set(parsed.gapTags)],
       },
       usage: response.usage,
     };

@@ -36,6 +36,7 @@ const fitJson = JSON.stringify({
     "extra",
   ],
   gaps: ["No Kubernetes"],
+  gapTags: ["kubernetes_terraform_prod"],
 });
 
 describe("createScorer", () => {
@@ -68,7 +69,7 @@ describe("createScorer", () => {
 
     expect(outcome).toMatchObject({
       ok: true,
-      fit: { fitScore: 82, gaps: ["No Kubernetes"] },
+      fit: { fitScore: 82, gaps: ["No Kubernetes"], gapTags: ["kubernetes_terraform_prod"] },
     });
     // At most four strengths are kept.
     expect(outcome.ok && outcome.fit.strengths).toHaveLength(4);
@@ -108,7 +109,7 @@ describe("createScorer", () => {
       content: [
         {
           type: "text",
-          text: JSON.stringify({ fitScore: 140, summary: "x", strengths: [], gaps: [] }),
+          text: JSON.stringify({ fitScore: 140, summary: "x", strengths: [], gaps: [], gapTags: [] }),
         },
       ],
       stop_reason: "end_turn",

@@ -359,3 +359,14 @@ export function resumeProblems(parsed: ParsedResume, rules: ResumeRules): string
   }
   return problems;
 }
+
+/** The profile's rules sections (boundaries, approved framing), as binding instructions. */
+export function profileRules(profile: string): string {
+  const kept: string[] = [];
+  let inRules = false;
+  for (const line of profile.split("\n")) {
+    if (line.startsWith("## ")) inRules = /boundar|rule/i.test(entryLabel(line));
+    if (inRules) kept.push(line);
+  }
+  return kept.join("\n").trim();
+}
