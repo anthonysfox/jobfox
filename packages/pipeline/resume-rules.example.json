@@ -1,0 +1,24 @@
+{
+  "blockedTokens": [
+    {
+      "token": "GraphQL",
+      "reason": "Never used.",
+      "lastReviewed": "2026-11-24"
+    },
+    {
+      "token": "Three.js",
+      "reason": "Not a skill I'd claim yet.",
+      "lastReviewed": "2026-11-24"
+    },
+    {
+      "token": "RAG",
+      "reason": "My search is embedding retrieval, not RAG.",
+      "lastReviewed": "2026-11-24"
+    }
+  ],
+  "claimBoundaries": [
+    "Never attach year counts to individual technologies.",
+    "Never invent user counts or traction for personal projects."
+  ],
+  "requiredHeaders": []
+}

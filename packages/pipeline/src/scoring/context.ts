@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { JobfoxConfig } from "../core/config.ts";
+import { stripMarkers } from "../resume/rules.ts";
 import { resumeHash } from "./embed.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 
@@ -19,7 +20,16 @@ export interface ScoringContext {
   model: string;
 }
 
+/**
+ * The resume as the scorer, the model, and the PDF see it: without the ID
+ * markers (see resume/rules.ts), so adding markers doesn't change scores.
+ */
 export function readResume(path = RESUME_PATH): string {
+  return stripMarkers(readResumeSource(path));
+}
+
+/** The resume file as written, markers included, for code that needs bullet IDs. */
+export function readResumeSource(path = RESUME_PATH): string {
   try {
     return readFileSync(path, "utf8");
   } catch {
