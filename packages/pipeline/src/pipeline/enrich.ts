@@ -44,11 +44,20 @@ export function candidateUrls(group: JobGroup): string[] {
   return [...new Set(urls)];
 }
 
+function hostnameOf(url: string): string | null {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
 async function findAtsRef(group: JobGroup, http: HttpClient): Promise<AtsRef | null> {
   for (const url of candidateUrls(group)) {
     const ref = detectAts(url);
     if (ref) return ref;
-    if (ATS_SHORTLINK_HOSTS.has(new URL(url).hostname)) {
+    const host = hostnameOf(url);
+    if (host && ATS_SHORTLINK_HOSTS.has(host)) {
       const resolved = detectAts(await http.resolveRedirects(url));
       if (resolved) return resolved;
     }

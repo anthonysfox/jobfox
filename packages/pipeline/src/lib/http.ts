@@ -24,6 +24,8 @@ export interface HttpClientOptions {
   hostIntervalsMs?: Record<string, number>;
   timeoutMs?: number;
   maxAttempts?: number;
+  /** Cap on how long a server's Retry-After header may pause a request, in ms. */
+  maxRetryAfterMs?: number;
   userAgent?: string;
   // Injected for tests.
   fetch?: typeof fetch;
@@ -46,13 +48,13 @@ function isRetryable(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
-function retryAfterMs(res: Response): number | null {
+function retryAfterMs(res: Response, now: () => number, maxMs: number): number | null {
   const header = res.headers.get("retry-after");
   if (!header) return null;
   const seconds = Number(header);
-  if (Number.isFinite(seconds)) return seconds * 1000;
+  if (Number.isFinite(seconds)) return Math.min(maxMs, Math.max(0, seconds * 1000));
   const date = Date.parse(header);
-  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+  return Number.isNaN(date) ? null : Math.min(maxMs, Math.max(0, date - now()));
 }
 
 export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
@@ -61,6 +63,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     hostIntervalsMs = {},
     timeoutMs = 15_000,
     maxAttempts = 3,
+    maxRetryAfterMs = 60_000,
     userAgent = "jobfox/1.0 (personal job-search tool)",
     fetch: fetchImpl = fetch,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -77,6 +80,11 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     const slot = Math.max(current, nextSlot.get(host) ?? 0);
     nextSlot.set(host, slot + interval);
     if (slot > current) await sleep(slot - current);
+  }
+
+  function pushHostBack(host: string, waitMs: number): void {
+    const resumeAt = now() + waitMs;
+    if (resumeAt > (nextSlot.get(host) ?? 0)) nextSlot.set(host, resumeAt);
   }
 
   async function request(
@@ -103,7 +111,9 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
         throw new HttpError(res.status, redactUrl(url));
       }
       await res.body?.cancel();
-      await sleep(retryAfterMs(res) ?? 500 * 2 ** attempt);
+      const waitMs = retryAfterMs(res, now, maxRetryAfterMs) ?? 500 * 2 ** attempt;
+      if (res.status === 429) pushHostBack(url.host, waitMs);
+      await sleep(waitMs);
     }
   }
 

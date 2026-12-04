@@ -8,15 +8,25 @@ const NAMED_ENTITIES: Record<string, string> = {
   hellip: "…",
   ndash: "–",
   mdash: "—",
+  lsquo: "'",
+  rsquo: "'",
+  ldquo: '"',
+  rdquo: '"',
 };
+
+function safeCodePoint(code: number, fallback: string): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+    ? String.fromCodePoint(code)
+    : fallback;
+}
 
 /** Decode entities in a single pass, so "&amp;lt;" becomes "&lt;" and not "<". */
 export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
     if (entity.startsWith("#x") || entity.startsWith("#X")) {
-      return String.fromCodePoint(parseInt(entity.slice(2), 16));
+      return safeCodePoint(parseInt(entity.slice(2), 16), match);
     }
-    if (entity.startsWith("#")) return String.fromCodePoint(parseInt(entity.slice(1), 10));
+    if (entity.startsWith("#")) return safeCodePoint(parseInt(entity.slice(1), 10), match);
     return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
   });
 }
@@ -36,6 +46,7 @@ export function htmlToText(html: string): string {
       .replace(/<li[^>]*>/gi, "\n- ")
       .replace(/<[^>]+>/g, ""),
   )
+    .replace(/\0/g, "")
     .split("\n")
     .map((line) => line.trim())
     .join("\n")

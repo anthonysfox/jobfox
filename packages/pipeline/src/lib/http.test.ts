@@ -81,6 +81,23 @@ describe("createHttpClient", () => {
     expect(clock.sleeps).toEqual([7000]);
   });
 
+  it("caps Retry-After at maxRetryAfterMs and backs off the host on 429", async () => {
+    const clock = fakeClock();
+    const responses = [
+      jsonResponse({}, { status: 429, headers: { "retry-after": "3600" } }),
+      jsonResponse({ ok: true }),
+    ];
+    const http = createHttpClient({
+      ...clock,
+      minIntervalMs: 0,
+      maxRetryAfterMs: 10_000,
+      fetch: () => Promise.resolve(responses.shift() ?? jsonResponse({}, { status: 500 })),
+    });
+
+    await expect(http.getJson("https://example.com", okSchema)).resolves.toEqual({ ok: true });
+    expect(clock.sleeps).toEqual([10_000]);
+  });
+
   it("does not retry other 4xx errors", async () => {
     let calls = 0;
     const http = createHttpClient({

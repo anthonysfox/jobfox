@@ -9,6 +9,10 @@ describe("decodeEntities", () => {
   it("does not double-decode", () => {
     expect(decodeEntities("&amp;lt;")).toBe("&lt;");
   });
+
+  it("leaves out-of-range numeric entities untouched instead of throwing", () => {
+    expect(decodeEntities("bad &#99999999; and &#x110000;")).toBe("bad &#99999999; and &#x110000;");
+  });
 });
 
 describe("htmlToText", () => {
@@ -27,8 +31,8 @@ describe("htmlToText", () => {
     );
   });
 
-  it("strips other tags", () => {
-    expect(htmlToText("<strong>Senior</strong> <i>Engineer</i>")).toBe("Senior Engineer");
+  it("strips other tags and null bytes", () => {
+    expect(htmlToText("<strong>Senior</strong>\0 <i>Engineer</i>")).toBe("Senior Engineer");
   });
 });
 

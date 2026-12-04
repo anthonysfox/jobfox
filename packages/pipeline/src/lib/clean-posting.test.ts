@@ -33,4 +33,12 @@ describe("cleanJobDescription", () => {
   it("collapses extra blank lines and spaces", () => {
     expect(cleaned).not.toMatch(/\n{3,}| {2,}/);
   });
+
+  it("drops bold-only boilerplate headings and decodes entities in a single pass", () => {
+    const md = `**About us**\nWe ship &amp;lt;fast&amp;gt;.\n\n**Benefits**\n- Free snacks\n\n**Requirements**\n- TypeScript`;
+    const result = cleanJobDescription(md);
+    expect(result).toContain("We ship &lt;fast&gt;.");
+    expect(result).not.toContain("Free snacks");
+    expect(result).toContain("- TypeScript");
+  });
 });

@@ -1,3 +1,5 @@
+import { decodeEntities } from "./html.ts";
+
 /*
  * Trims a posting before it goes to the model: legal disclaimers, benefits
  * lists, and leftover HTML cost tokens on every call and say nothing about
@@ -17,11 +19,12 @@ const BOILERPLATE_HEADING =
 const BOILERPLATE_PARAGRAPH =
   /\b(equal opportunity employer|regardless of (race|age|sex|gender)|without regard to (race|age|sex|gender)|reasonable accommodations?|e-verify|protected veteran|applicant privacy|privacy notice|fair chance|criminal histor(y|ies)|arrest (and|&) conviction)\b/i;
 
-/** A line that reads like a section heading: Markdown, all caps, or short and ending in a colon. */
+/** A line that reads like a section heading: Markdown, bold-only, all caps, or short and ending in a colon. */
 function isHeading(line: string): boolean {
   const text = line.trim();
   if (!text || text.length > 70) return false;
   if (/^#{1,6}\s/.test(text)) return true;
+  if (/^\*\*[^*]+\*\*:?$/.test(text)) return true;
   if (/:$/.test(text)) return true;
   return /[A-Z]/.test(text) && text === text.toUpperCase() && !/[.!?]$/.test(text);
 }
@@ -35,16 +38,12 @@ const headingText = (line: string) =>
     .trim();
 
 export function cleanJobDescription(raw: string): string {
-  const text = raw
-    .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)\s*\/?>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "\n- ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;|&rsquo;/g, "'")
-    .replace(/&quot;|&ldquo;|&rdquo;/g, '"');
+  const text = decodeEntities(
+    raw
+      .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)\s*\/?>/gi, "\n")
+      .replace(/<li[^>]*>/gi, "\n- ")
+      .replace(/<[^>]+>/g, " "),
+  );
 
   const kept: string[] = [];
   let dropping = false;

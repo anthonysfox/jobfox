@@ -129,4 +129,23 @@ describe("enrichGroup", () => {
 
     expect(outcome.error).toContain("boom");
   });
+
+  it("ignores malformed candidate URLs and checks later links", async () => {
+    const atsJob = makeJob({ source: "GREENHOUSE", externalId: "123", url: GH_URL });
+    const getJob = vi.fn<AtsClient["getJob"]>().mockResolvedValue(atsJob);
+    const g = group(
+      makeJob({ source: "HN_HIRING", applyUrl: "http://[bad-url", description: `Apply: ${GH_URL}` }),
+    );
+
+    const outcome = await enrichGroup(g, "Acme", {
+      http: createFakeHttp([]),
+      clients: fakeClients(getJob),
+    });
+
+    expect(outcome).toMatchObject({
+      board: { ats: "GREENHOUSE", slug: "acme", jobId: "123" },
+      attached: true,
+      error: null,
+    });
+  });
 });

@@ -120,12 +120,15 @@ async function main(): Promise<number> {
     };
 
     for (const group of groups) {
-      // Only spend ATS requests on jobs that pass the hard filters. The full posting is
-      // often what says "contract", so an unknown type doesn't block enrichment.
+      // Only spend ATS requests on jobs that pass the hard filters. In contract
+      // mode, an unknown type doesn't block enrichment because the full ATS
+      // posting is often where "contract" appears.
       const preview = canonicalize(group.postings);
       const typeUnknown = preview.employmentType === "UNKNOWN";
       const outcome =
-        filter(typeUnknown ? { ...preview, employmentType: "CONTRACT" } : preview).length === 0
+        filter(
+          contractOnly && typeUnknown ? { ...preview, employmentType: "CONTRACT" } : preview,
+        ).length === 0
           ? await enrichGroup(group, preview.companyName, { http, clients: atsClients })
           : null;
 
@@ -137,7 +140,14 @@ async function main(): Promise<number> {
       if (outcome?.error) summary.errors.push(`enrich ${group.key}: ${outcome.error}`);
 
       const board = outcome?.board ? { ats: outcome.board.ats, slug: outcome.board.slug } : null;
-      const result = await persistGroup(db, group, { board, filter });
+      let result: Awaited<ReturnType<typeof persistGroup>>;
+      try {
+        result = await persistGroup(db, group, { board, filter });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        summary.errors.push(`persist ${group.key}: ${message}`);
+        continue;
+      }
 
       if (result.boardAdded && board) summary.boardsAdded.push(board);
       if (!result.isNew) {
