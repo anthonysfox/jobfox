@@ -1,8 +1,7 @@
 import { comparable } from "../drafting/checks.ts";
 import type { DraftBullet, DraftSummary } from "../drafting/drafter.ts";
-import { containsPhrase } from "../lib/normalize.ts";
 import { LIST_ITEM, listEntries } from "./entries.ts";
-import type { RoleCategory } from "./rules.ts";
+import { tokenPattern, type RoleCategory } from "./rules.ts";
 
 /*
  * Builds a tailored copy of my resume Markdown from a draft, with plain string
@@ -73,9 +72,12 @@ interface Line {
 
 function orderSkills(items: string, posting: string): string {
   const skills = items.split(/,\s*/);
-  // Match on the name without parentheticals: "AWS (Certified …)" matches "AWS".
-  const mentioned = (skill: string) =>
-    containsPhrase(posting, skill.replace(/\([^)]*\)/g, " ").trim());
+  // Match on the name without parentheticals ("AWS (Certified …)" -> "AWS"), using
+  // tokenPattern so "Next.js" catches "NextJS" and "C++" doesn't match bare "C".
+  const mentioned = (skill: string) => {
+    const name = skill.replace(/\([^)]*\)/g, " ").trim();
+    return name.length > 0 && tokenPattern(name).test(posting);
+  };
   return [...skills.filter(mentioned), ...skills.filter((s) => !mentioned(s))].join(", ");
 }
 

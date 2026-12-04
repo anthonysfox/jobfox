@@ -3,7 +3,14 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { readStructured } from "../lib/structured.ts";
 import { findBlockedTokens, type ResumeRules } from "../resume/rules.ts";
-import { bulletIssues, DASH_ISSUE, dashIssues, type Facts, numbersIn } from "./checks.ts";
+import {
+  bulletIssues,
+  DASH_ISSUE,
+  dashIssues,
+  MAX_SUMMARY_WORDS,
+  numbersIn,
+  type Facts,
+} from "./checks.ts";
 import type { Draft, DraftBullet } from "./drafter.ts";
 
 /*
@@ -52,6 +59,7 @@ export class ResumeValidationExhaustedError extends Error {
     readonly violations: Violation[],
     readonly draft: Draft,
     readonly retries: number,
+    readonly repaired: string[] = [],
   ) {
     super(
       `The draft still breaks the resume rules after ${retries} retries: ${violations.map(describe).join("; ")}. It was saved for review, and no PDF will be built from it.`,
@@ -146,22 +154,28 @@ async function repairText(
   return parsed.ok && parsed.data.text.trim() ? parsed.data.text.trim() : null;
 }
 
+const SUMMARY_RECHECKED =
+  /^(Its numbers aren't in its sources|Sentence \d+ has numbers its sources don't|It's \d+ words; keep it under )/;
+
 /** The draft with one field replaced, its code checks run again. */
 function withField(draft: Draft, field: string, text: string, facts: Facts): Draft {
   if (field === "summary" && draft.summary) {
     const known = new Set(numbersIn(draft.summary.sources.join("\n")));
     const unsupported = [...new Set(numbersIn(text))].filter((n) => !known.has(n));
-    const numbersIssue = (i: string) => i.startsWith("Its numbers aren't in its sources");
+    const words = text.split(/\s+/).filter(Boolean).length;
     return {
       ...draft,
       summary: {
         ...draft.summary,
         text,
         issues: [
-          // Other issues still stand; the dash and number checks run on the new text.
-          ...draft.summary.issues.filter((i) => i !== DASH_ISSUE && !numbersIssue(i)),
+          // Citation issues still stand; dash, number, and length checks run on the new text.
+          ...draft.summary.issues.filter((i) => i !== DASH_ISSUE && !SUMMARY_RECHECKED.test(i)),
           ...(unsupported.length > 0
             ? [`Its numbers aren't in its sources: ${unsupported.join(", ")}.`]
+            : []),
+          ...(words > MAX_SUMMARY_WORDS
+            ? [`It's ${words} words; keep it under ${MAX_SUMMARY_WORDS}.`]
             : []),
           ...dashIssues(text),
         ],
@@ -172,9 +186,7 @@ function withField(draft: Draft, field: string, text: string, facts: Facts): Dra
   const bullets = draft.bullets.map((bullet, i): DraftBullet => {
     if (i !== index) return bullet;
     // Structural issues (unknown or immutable ID) still stand; re-run the content checks.
-    const structural = bullet.issues.filter((issue) =>
-      /isn't a bullet on your resume|is immutable/.test(issue),
-    );
+    const structural = bullet.issues.filter(isStructural);
     const content = structural.length > 0 ? [] : bulletIssues({ ...bullet, text }, facts);
     return { ...bullet, text, issues: [...structural, ...content] };
   });
@@ -212,7 +224,7 @@ export async function validateWithRetries(
     } catch (error) {
       if (!(error instanceof BlockedTokenError)) throw error;
       if (round >= MAX_RETRIES) {
-        throw new ResumeValidationExhaustedError(error.violations, draft, round);
+        throw new ResumeValidationExhaustedError(error.violations, draft, round, [...repaired]);
       }
       const fixes = await Promise.all(
         error.violations.map(async (v) => {

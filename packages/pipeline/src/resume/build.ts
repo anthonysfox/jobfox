@@ -89,11 +89,26 @@ async function fitPage(tailored: TailoredResume, minSpacing: number): Promise<Bu
   if (tightest.pages !== 1) return null;
 
   const steps = Math.round((MAX_SPACING - minSpacing) / SPACING_STEP);
-  // Largest first: the first spacing that still fits on one page wins.
-  for (let i = steps; i > 0; i--) {
-    const spacing = minSpacing + i * SPACING_STEP;
+  if (steps <= 0) return { ...tailored, ...tightest, spacing: minSpacing };
+
+  // Short resumes fit at MAX_SPACING immediately; otherwise binary search the largest step.
+  const widestSpacing = minSpacing + steps * SPACING_STEP;
+  const widest = await renderResumePdf(tailored.markdown, { spacing: widestSpacing });
+  if (widest.pages === 1) return { ...tailored, ...widest, spacing: widestSpacing };
+
+  let lo = 1;
+  let hi = steps - 1;
+  let best: Built = { ...tailored, ...tightest, spacing: minSpacing };
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const spacing = minSpacing + mid * SPACING_STEP;
     const rendered = await renderResumePdf(tailored.markdown, { spacing });
-    if (rendered.pages === 1) return { ...tailored, ...rendered, spacing };
+    if (rendered.pages === 1) {
+      best = { ...tailored, ...rendered, spacing };
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return { ...tailored, ...tightest, spacing: minSpacing };
+  return best;
 }

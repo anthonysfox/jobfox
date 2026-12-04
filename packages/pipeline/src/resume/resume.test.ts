@@ -139,6 +139,19 @@ describe("tailorResume", () => {
     expect(markdown).toContain("- Built a CLI in Go.");
   });
 
+  it("matches punctuated skill names like Next.js and C++ accurately", () => {
+    const techResume = resume.replace(
+      "- **Languages:** PHP, Python, TypeScript",
+      "- **Languages:** C++, Next.js, TypeScript",
+    );
+    const { markdown } = tailorResume({
+      resume: techResume,
+      posting: "Looking for NextJS and strong C fundamentals.",
+      bullets: [],
+    });
+    expect(markdown).toContain("- **Languages:** Next.js, C++, TypeScript");
+  });
+
   it("adds contact details to the line under the name", () => {
     const { markdown } = tailorResume({
       resume,

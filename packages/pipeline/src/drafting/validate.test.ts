@@ -133,12 +133,15 @@ describe("validateWithRetries", () => {
     expect(record).toEqual({ ok: true, retries: 1, repaired: ["exp_api"], violations: [] });
   });
 
-  it("reruns the code checks on a repaired field", async () => {
+  it("reruns the code checks on a repaired field, clearing stale issues and checking length", async () => {
     const bad = draft({
       summary: {
         text: "Python engineer.",
         sources: ["Rebuilt the dashboard in React."],
-        issues: [],
+        issues: [
+          "Sentence 1 has numbers its sources don't: 5.",
+          "It's 90 words; keep it under 80.",
+        ],
       },
     });
     const { client } = clientReturningSequence([
@@ -146,20 +149,38 @@ describe("validateWithRetries", () => {
     ]);
     const { draft: fixed } = await validateWithRetries(bad, options(client));
     expect(fixed.summary?.issues).toEqual(["Its numbers aren't in its sources: 9000."]);
+
+    const { client: longClient } = clientReturningSequence([
+      jsonMessage({ text: "word ".repeat(85).trim() }),
+    ]);
+    const { draft: tooLong } = await validateWithRetries(bad, options(longClient));
+    expect(tooLong.summary?.issues).toEqual(["It's 85 words; keep it under 80."]);
   });
 
-  it("throws with the last rejected draft after the retries run out", async () => {
-    const bad = draft({ summary: { text: "Built RAG search.", sources: [], issues: [] } });
+  it("throws with the last rejected draft and keeps fields repaired in earlier rounds", async () => {
+    const bad = draft({
+      summary: { text: "Built RAG search.", sources: [], issues: [] },
+      bullets: [
+        {
+          id: "exp_api",
+          text: "Shipped Python API to 1,200 customers.",
+          source: "Built a Node.js API serving 1,200 customers.",
+          issues: [],
+        },
+      ],
+    });
     const { client, requests } = clientReturningSequence([
       jsonMessage({ text: "Built a RAG pipeline." }),
+      jsonMessage({ text: "Shipped Node.js API to 1,200 customers." }),
       jsonMessage({ text: "Built retrieval (RAG)." }),
     ]);
     const error = await validateWithRetries(bad, options(client)).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ResumeValidationExhaustedError);
     const exhausted = error as ResumeValidationExhaustedError;
-    expect(requests).toHaveLength(MAX_RETRIES);
+    expect(requests).toHaveLength(3);
     expect(exhausted.retries).toBe(MAX_RETRIES);
+    expect(exhausted.repaired).toEqual(["summary", "exp_api"]);
     expect(exhausted.violations).toEqual([
       { field: "summary", label: "summary", blocked: ["RAG"], dashes: false },
     ]);

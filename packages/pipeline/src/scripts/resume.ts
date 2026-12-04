@@ -22,10 +22,18 @@ import { readResumeSource } from "../scoring/context.ts";
 const OUT_DIR = "data/resumes";
 
 async function main(): Promise<void> {
-  const env = parseEnv(process.env);
   parseConfig(userConfig);
   const [jobId] = process.argv.slice(2);
-  if (!jobId) return writeMaster(contactFromEnv(env));
+  if (!jobId) {
+    return writeMaster(
+      contactFromEnv({
+        RESUME_EMAIL: process.env.RESUME_EMAIL || undefined,
+        RESUME_PHONE: process.env.RESUME_PHONE || undefined,
+        RESUME_LINKS: process.env.RESUME_LINKS || undefined,
+      }),
+    );
+  }
+  const env = parseEnv(process.env);
   const db = createDb();
 
   try {

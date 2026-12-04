@@ -179,7 +179,7 @@ export async function draftForJob({
     const saved = await save(error.draft, {
       ok: false,
       retries: error.retries,
-      repaired: [],
+      repaired: error.repaired,
       violations: error.violations,
     });
     error.savedDraftId = saved.id;
