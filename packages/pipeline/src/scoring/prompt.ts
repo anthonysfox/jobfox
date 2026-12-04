@@ -1,4 +1,4 @@
-import type { Source, WorkplaceType } from "../core/job.ts";
+import type { EmploymentType, Source, WorkplaceType } from "../core/job.ts";
 
 /*
  * The system prompt holds everything that's the same for every job (rubric,
@@ -47,6 +47,7 @@ export interface ScorableJob {
   title: string;
   location: string | null;
   workplaceType: WorkplaceType;
+  employmentType?: EmploymentType;
   salaryMin: number | null;
   salaryMax: number | null;
   salaryCurrency: string | null;
@@ -74,6 +75,9 @@ export function buildJobMessage(job: ScorableJob): string {
     `Title: ${job.title}`,
     `Location: ${job.location ?? "not stated"}`,
     job.workplaceType !== "UNKNOWN" ? `Workplace: ${job.workplaceType.toLowerCase()}` : null,
+    job.employmentType && job.employmentType !== "UNKNOWN"
+      ? `Employment: ${job.employmentType.toLowerCase()}`
+      : null,
     formatSalary(job) ? `Salary: ${formatSalary(job)}` : null,
     `Source: ${job.descriptionSource ? SOURCE_LABELS[job.descriptionSource] : "unknown"}`,
   ].filter(Boolean);

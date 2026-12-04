@@ -1,4 +1,4 @@
-import type { Ats, Source } from "../core/job.ts";
+import { SOURCE_PRIORITY, type Ats, type Source } from "../core/job.ts";
 import { Prisma, type Company, type PrismaClient } from "../lib/db.ts";
 import { normalizeCompany } from "../lib/normalize.ts";
 import { clearEmbedding } from "../scoring/store.ts";
@@ -41,17 +41,20 @@ function toCanonical(job: ExistingJob): CanonicalJob {
   };
 }
 
+const stripNull = (text: string) => text.replace(/\0/g, "");
+const roundInt = (n: number | null | undefined) => (n == null ? null : Math.round(n));
+
 function jobFields(canonical: CanonicalJob, rejectedReasons: string[]) {
   return {
-    title: canonical.title,
-    location: canonical.location,
+    title: stripNull(canonical.title),
+    location: canonical.location ? stripNull(canonical.location) : null,
     workplaceType: canonical.workplaceType,
     employmentType: canonical.employmentType,
-    description: canonical.description,
+    description: canonical.description ? stripNull(canonical.description) : null,
     descriptionSource: canonical.descriptionSource,
     applyUrl: canonical.applyUrl,
-    salaryMin: canonical.salary?.min ?? null,
-    salaryMax: canonical.salary?.max ?? null,
+    salaryMin: roundInt(canonical.salary?.min),
+    salaryMax: roundInt(canonical.salary?.max),
     salaryCurrency: canonical.salary?.currency ?? null,
     postedAt: canonical.postedAt,
     rejectedReasons,
@@ -153,9 +156,17 @@ export async function persistGroup(
           },
         });
 
-    // A better description (e.g. ATS replacing an Adzuna snippet) makes the embedding stale.
+    // A changed description (e.g. ATS or manual paste replacing an Adzuna snippet)
+    // makes the embedding and cached gap analysis stale; an upgraded description
+    // also invalidates scores built from the weaker snippet.
     if (existing && existing.description !== canonical.description) {
       await clearEmbedding(tx, job.id);
+      await tx.gapAnalysis.deleteMany({ where: { jobId: job.id } });
+      const oldRank = existing.descriptionSource ? SOURCE_PRIORITY[existing.descriptionSource] : 0;
+      const newRank = canonical.descriptionSource ? SOURCE_PRIORITY[canonical.descriptionSource] : 0;
+      if (newRank > oldRank || canonical.descriptionSource === "MANUAL") {
+        await tx.jobScore.deleteMany({ where: { jobId: job.id } });
+      }
     }
 
     for (const p of group.postings) {

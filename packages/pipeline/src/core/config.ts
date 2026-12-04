@@ -46,6 +46,10 @@ export const configSchema = z.object({
       strongThreshold: z.number().int().min(0).max(100).default(75),
       possibleThreshold: z.number().int().min(0).max(100).default(50),
     })
+    .refine((s) => s.strongThreshold >= s.possibleThreshold, {
+      message: "scoring.strongThreshold must be >= scoring.possibleThreshold",
+      path: ["strongThreshold"],
+    })
     .prefault({}),
   drafting: z
     .object({

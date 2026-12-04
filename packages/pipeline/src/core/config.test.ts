@@ -24,6 +24,16 @@ describe("parseConfig", () => {
       /Invalid jobfox\.config\.ts[\s\S]*searches/,
     );
   });
+
+  it("rejects inverted scoring thresholds", () => {
+    expect(() =>
+      parseConfig({
+        adzuna: { searches: [{ what: "react" }] },
+        scoring: { strongThreshold: 40, possibleThreshold: 60 },
+        filters: {},
+      }),
+    ).toThrow(/strongThreshold/);
+  });
 });
 
 describe("parseEnv", () => {

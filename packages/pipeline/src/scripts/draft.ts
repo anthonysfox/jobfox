@@ -62,7 +62,11 @@ async function main(): Promise<void> {
 
     const report = storedGapReportSchema.safeParse(result.draft.gapReport).data;
     if (report) {
-      const recurring = new Set((await getRecurringSkillGaps(db)).map((g) => g.tag));
+      const recurring = new Set(
+        (await getRecurringSkillGaps(db, 3, { minFitScore: config.scoring.possibleThreshold })).map(
+          (g) => g.tag,
+        ),
+      );
       const job = await db.job.findUniqueOrThrow({
         where: { id: jobId },
         include: { company: true },

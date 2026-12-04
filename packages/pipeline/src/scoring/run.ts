@@ -104,14 +104,25 @@ export async function scoreJobs(options: ScoreJobsOptions): Promise<ScoreRunResu
         failures.push(`${job.company.name} — ${job.title}: ${outcome.reason}`);
         return;
       }
-      await db.jobScore.create({
-        data: {
+      const fields = {
+        similarity: similarity.get(job.id) ?? 0,
+        ...outcome.fit,
+      };
+      await db.jobScore.upsert({
+        where: {
+          jobId_resumeHash_model: {
+            jobId: job.id,
+            resumeHash: context.promptHash,
+            model: context.model,
+          },
+        },
+        create: {
           jobId: job.id,
           resumeHash: context.promptHash,
           model: context.model,
-          similarity: similarity.get(job.id) ?? 0,
-          ...outcome.fit,
+          ...fields,
         },
+        update: fields,
       });
     } catch (error) {
       // A bad key or exhausted credit won't fix itself on the next job.
