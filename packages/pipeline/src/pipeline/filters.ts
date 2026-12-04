@@ -3,7 +3,7 @@ import { UNKNOWN_TITLE } from "../core/job.ts";
 import {
   containsPhrase,
   normalizeCompany,
-  normalizeTitle,
+  normalizeTitleText,
   toPhraseText,
 } from "../lib/normalize.ts";
 import type { CanonicalJob } from "./dedupe.ts";
@@ -13,15 +13,16 @@ type FilterableJob = Pick<
   "companyName" | "title" | "location" | "workplaceType" | "employmentType"
 >;
 
-/** Title matching goes through the same aliases as dedupe, so "Fullstack" matches "full stack". */
+/** Title matching goes through the same aliases as dedupe, without stripping bracketed tags like "(Intern)". */
 function titleHas(title: string, phrase: string): boolean {
-  return containsPhrase(normalizeTitle(title), normalizeTitle(phrase));
+  return containsPhrase(normalizeTitleText(title), normalizeTitleText(phrase));
 }
 
 const WORKPLACE_WORDS = /\b(remote|hybrid|onsite|on site|in office|first|only|fully|or|and)\b/g;
 const US_ELIGIBLE =
   /\b(us|usa|united states|america|north america|global|worldwide|anywhere|est|et|eastern|pst|pt|pacific|cst|ct|central|mountain)\b/;
-const US_STATE = /, ?[A-Z]{2}\b/;
+const US_STATE =
+  /, ?(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/;
 
 /**
  * A remote job counts as US-eligible when it names nowhere ("Remote"), names

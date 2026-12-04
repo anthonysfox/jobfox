@@ -102,8 +102,11 @@ describe("rejectReasons", () => {
     expect(rejectReasons({ ...base, title: "Sales Operations Analyst" }, excluding)).toEqual([]);
   });
 
-  it("rejects excluded seniority", () => {
+  it("rejects excluded seniority, including inside parentheses", () => {
     expect(rejectReasons({ ...base, title: "Staff Software Engineer" }, filters)).toEqual([
+      "seniority:staff",
+    ]);
+    expect(rejectReasons({ ...base, title: "Software Engineer (Staff)" }, filters)).toEqual([
       "seniority:staff",
     ]);
   });
@@ -169,6 +172,9 @@ describe("rejectReasons", () => {
     "Spain",
     "Singapore",
     "Mexico City",
+    "Toronto, ON",
+    "Paris, FR",
+    "Sydney, AU",
     "REMOTE (Poland or Romania)",
     "Remote (EU time zone)",
   ])("rejects remote in %s as outside the US", (location) => {

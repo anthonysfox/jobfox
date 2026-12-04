@@ -91,6 +91,8 @@ describe("inferWorkplaceType", () => {
     [["NYC (Hybrid, 3 days)"], "HYBRID"],
     [["Remote (US)"], "REMOTE"],
     [["New York", "This role is on-site"], "ONSITE"],
+    [["New York", "This is not a remote role; work in office."], "ONSITE"],
+    [["New York", "Collaborate with remote teams on hybrid cloud infrastructure."], "UNKNOWN"],
     [["New York", null], "UNKNOWN"],
   ] as const)("%j -> %s", (texts, expected) => {
     expect(inferWorkplaceType(...texts)).toBe(expected);

@@ -55,15 +55,23 @@ const TITLE_ALIASES: [RegExp, string][] = [
 ];
 
 /**
- * Normalizes formatting only. Level markers ("II", "III") and team names stay,
- * because merging two different roles hides one from me; a duplicate is cheaper.
+ * Normalizes title formatting and aliases while keeping bracketed text intact,
+ * so filter matching still catches "(Intern)" or "(Staff)".
  */
-export function normalizeTitle(title: string): string {
-  let text = toPhraseText(stripBracketed(title));
+export function normalizeTitleText(title: string): string {
+  let text = toPhraseText(title);
   for (const [pattern, replacement] of TITLE_ALIASES) {
     text = text.replace(pattern, replacement);
   }
   return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Normalizes formatting only. Level markers ("II", "III") and team names stay,
+ * because merging two different roles hides one from me; a duplicate is cheaper.
+ */
+export function normalizeTitle(title: string): string {
+  return normalizeTitleText(stripBracketed(title));
 }
 
 const LOCATION_ALIASES: Record<string, string> = {
@@ -95,8 +103,12 @@ export function normalizeLocation(location: string | null): string {
   return LOCATION_ALIASES[text] ?? text;
 }
 
+// Phrases that mention "remote" or "hybrid" without describing the job's workplace.
+const WORKPLACE_NOISE =
+  /\b(not\s+(?:a\s+)?remote|no\s+remote|non[- ]remote|remote\s+teams?|hybrid\s+(?:cloud|model|architecture|environment|workforce))\b/g;
+
 export function inferWorkplaceType(...texts: (string | null)[]): WorkplaceType {
-  const text = texts.filter(Boolean).join(" ").toLowerCase();
+  const text = texts.filter(Boolean).join(" ").toLowerCase().replace(WORKPLACE_NOISE, " ");
   if (/\bhybrid\b/.test(text)) return "HYBRID";
   if (/\bremote\b/.test(text)) return "REMOTE";
   if (/\b(on-?site|in[- ]office|in[- ]person)\b/.test(text)) return "ONSITE";
