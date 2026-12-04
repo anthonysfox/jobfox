@@ -7,7 +7,7 @@ import { getJob, RESUME_FILE } from "@/lib/queries";
 
 /** The tailored resume for a job, built from its latest draft. No model call. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const found = await getJob((await params).id);
+  const found = await getJob((await params).id, { includeRecurringGaps: false });
   if (!found) return new Response("Job not found.", { status: 404 });
   if (!found.draft) return new Response("Draft this job first.", { status: 404 });
   if (found.draft.validation?.ok === false) {

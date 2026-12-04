@@ -2,6 +2,7 @@ import Link from "next/link";
 import { saveLabel } from "@/app/actions";
 import { LabelKeys } from "@/components/LabelKeys";
 import { DEFAULT_LABEL_TARGET, getLabelQueue } from "@/lib/queries";
+import { safeHttpUrl } from "@/lib/urls";
 
 /*
  * Blind labeling for the eval: the model's score is never shown here, so it
@@ -41,6 +42,7 @@ export default async function LabelPage({
   }
 
   const description = next.description ?? "No description.";
+  const applyHref = safeHttpUrl(next.applyUrl);
   const skipHref = `/label?target=${target}&skip=${[...skipped, next.id].join(",")}`;
 
   return (
@@ -70,14 +72,16 @@ export default async function LabelPage({
             .filter(Boolean)
             .join(" · ")}
         </p>
-        <a
-          href={next.applyUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-sm underline"
-        >
-          Open posting ↗
-        </a>
+        {applyHref && (
+          <a
+            href={applyHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm underline"
+          >
+            Open posting ↗
+          </a>
+        )}
       </header>
 
       <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-stone-200 bg-white p-4 text-sm leading-relaxed dark:border-stone-800 dark:bg-stone-900">

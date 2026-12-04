@@ -13,7 +13,9 @@ export function LabelKeys() {
       if (target?.closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      const button = document.querySelector<HTMLElement>(`[data-key="${event.key.toLowerCase()}"]`);
+      const key = event.key.toLowerCase();
+      if (!/^[a-z]$/.test(key)) return;
+      const button = document.querySelector<HTMLElement>(`[data-key="${key}"]`);
       if (button) {
         event.preventDefault();
         button.click();

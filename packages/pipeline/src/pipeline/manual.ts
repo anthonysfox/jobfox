@@ -17,7 +17,10 @@ export const pastedJobSchema = z.object({
   title: z.string().trim().min(1, "Add the job title.").max(300),
   location: optionalText,
   url: z
-    .union([z.url("That link doesn't look like a URL."), z.literal("")])
+    .union([
+      z.url({ protocol: /^https?$/, error: "That link doesn't look like a URL." }),
+      z.literal(""),
+    ])
     .optional()
     .transform((v) => v || undefined),
   description: z

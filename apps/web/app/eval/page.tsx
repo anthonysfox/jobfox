@@ -1,4 +1,4 @@
-import type { EvalMetrics } from "@jobfox/pipeline/scoring/metrics";
+import { z } from "zod";
 import { listEvalRuns } from "@/lib/queries";
 
 // Reads the database on every request; without this Next would prerender it at build time.
@@ -6,16 +6,36 @@ export const dynamic = "force-dynamic";
 
 const VERDICTS = ["STRONG", "POSSIBLE", "WEAK"] as const;
 
-interface StoredRow {
-  jobId: string;
-  title: string;
-  company: string;
-  summary: string;
-  note: string | null;
-  label: string;
-  verdict: string;
-  fitScore: number;
-}
+const verdictRowSchema = z.object({
+  STRONG: z.number(),
+  POSSIBLE: z.number(),
+  WEAK: z.number(),
+});
+
+const evalMetricsSchema = z.object({
+  n: z.number(),
+  accuracy: z.number(),
+  withinOne: z.number(),
+  confusion: z.object({
+    STRONG: verdictRowSchema,
+    POSSIBLE: verdictRowSchema,
+    WEAK: verdictRowSchema,
+  }),
+  scoreSpearman: z.number().nullable(),
+  similaritySpearman: z.number().nullable(),
+  precisionAtK: z.number().nullable(),
+});
+
+const storedRowSchema = z.object({
+  jobId: z.string(),
+  title: z.string(),
+  company: z.string(),
+  summary: z.string(),
+  note: z.string().nullable(),
+  label: z.string(),
+  verdict: z.string(),
+  fitScore: z.number(),
+});
 
 const pct = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)}%`);
 const corr = (v: number | null) => (v === null ? "n/a" : v.toFixed(2));
@@ -43,9 +63,18 @@ export default async function EvalPage() {
     );
   }
 
-  // Written by pnpm eval in this repo, so the shapes are known.
-  const metrics = latest.metrics as unknown as EvalMetrics;
-  const rows = latest.rows as unknown as StoredRow[];
+  const parsedMetrics = evalMetricsSchema.safeParse(latest.metrics);
+  const parsedRows = z.array(storedRowSchema).safeParse(latest.rows);
+  if (!parsedMetrics.success || !parsedRows.success) {
+    return (
+      <div className="space-y-2 py-12 text-center">
+        <p className="text-lg font-medium">Latest eval run has an unreadable format.</p>
+        <p className="text-stone-500">Run pnpm eval to record a new run.</p>
+      </div>
+    );
+  }
+  const metrics = parsedMetrics.data;
+  const rows = parsedRows.data;
   const misses = rows.filter((r) => r.label !== r.verdict);
 
   return (
@@ -137,7 +166,9 @@ export default async function EvalPage() {
           <h2 className="mb-2 font-medium">Earlier runs</h2>
           <ul className="space-y-1 text-sm text-stone-600 dark:text-stone-400">
             {runs.slice(1).map((run) => {
-              const m = run.metrics as unknown as EvalMetrics;
+              const parsed = evalMetricsSchema.safeParse(run.metrics);
+              if (!parsed.success) return null;
+              const m = parsed.data;
               return (
                 <li key={run.id}>
                   {run.createdAt.toLocaleDateString("en-US")} · {run.model} · agreement{" "}

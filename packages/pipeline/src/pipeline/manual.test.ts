@@ -25,6 +25,16 @@ describe("pastedJobSchema", () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it("rejects non-http URLs", () => {
+    const result = pastedJobSchema.safeParse({
+      companyName: "Acme",
+      title: "Frontend Engineer",
+      url: "javascript:alert(1)",
+      description,
+    });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("pastedJob", () => {

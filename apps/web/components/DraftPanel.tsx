@@ -99,8 +99,8 @@ export function DraftPanel({
               />
             </div>
             <ul className="space-y-3">
-              {draft.bullets.map((bullet) => (
-                <li key={bullet.text} className="flex gap-3">
+              {draft.bullets.map((bullet, i) => (
+                <li key={`${bullet.id ?? bullet.evidenceId ?? i}-${bullet.text}`} className="flex gap-3">
                   <div className="flex-1 text-sm">
                     <p>
                       {bullet.entry !== undefined && (
@@ -134,7 +134,7 @@ export function DraftPanel({
               {draft.questions.map((question, i) => {
                 const answer = draft.answers[i] ?? "";
                 return (
-                  <div key={question}>
+                  <div key={`${i}-${question}`}>
                     <div className="flex items-start justify-between gap-3">
                       <p className="text-sm font-medium">{question}</p>
                       {answer && <CopyButton text={answer} />}

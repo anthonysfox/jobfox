@@ -28,7 +28,7 @@ export function DraftForm({
         defaultValue={questions.join("\n")}
         className="w-full rounded-md border border-stone-300 bg-white p-2 text-sm dark:border-stone-700 dark:bg-stone-950"
       />
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={pending}
@@ -36,6 +36,12 @@ export function DraftForm({
         >
           {pending ? "Drafting…" : hasDraft ? "Redraft" : "Draft bullets and answers"}
         </button>
+        {hasDraft && (
+          <label className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
+            <input type="checkbox" name="force" className="rounded border-stone-300" />
+            Re-run gap analysis
+          </label>
+        )}
         {pending && <span className="text-xs text-stone-500">Usually 10 to 30 seconds.</span>}
         {state.error && (
           <span role="alert" className="text-sm text-red-700 dark:text-red-400">

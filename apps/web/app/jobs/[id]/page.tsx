@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DraftPanel } from "@/components/DraftPanel";
 import { ScoreBadge } from "@/components/ScoreBadge";
+import { ScoreButton } from "@/components/ScoreButton";
 import { StatusButtons } from "@/components/StatusButtons";
 import { config, getJob } from "@/lib/queries";
+import { safeHttpUrl } from "@/lib/urls";
 
 const SOURCE_NAMES: Record<string, string> = {
   GREENHOUSE: "Greenhouse",
@@ -62,9 +64,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             )}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            {job.applyUrl && (
+            {safeHttpUrl(job.applyUrl) && (
               <a
-                href={job.applyUrl}
+                href={safeHttpUrl(job.applyUrl) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rounded-md bg-stone-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-stone-700 dark:bg-stone-100 dark:text-stone-900"
@@ -132,7 +134,10 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               </p>
             </>
           ) : (
-            <p className="text-sm text-stone-500">Not scored yet. Run pnpm score.</p>
+            <div className="space-y-2">
+              <p className="text-sm text-stone-500">Not scored yet.</p>
+              <ScoreButton jobId={job.id} />
+            </div>
           )}
           {job.label && (
             <p className="text-sm">

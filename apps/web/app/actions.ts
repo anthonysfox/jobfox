@@ -82,6 +82,7 @@ export async function generateDraft(
       .max(10_000)
       .parse(formData.get("questions") ?? ""),
   );
+  const force = formData.get("force") === "on";
   try {
     const result = await draftForJob({
       db,
@@ -90,6 +91,7 @@ export async function generateDraft(
       ...draftInputs(),
       jobId: jobId.parse(id),
       questions,
+      force,
     });
     if (!result.ok) return { error: `Couldn't draft: ${result.reason}.` };
   } catch (error) {
@@ -101,8 +103,19 @@ export async function generateDraft(
   return {};
 }
 
-// The model takes a few seconds to load, so load it once per server process.
-let embedder: Promise<Embedder> | undefined;
+// The model takes a few seconds to load; reuse one instance across requests and dev HMR,
+// clearing it on failure so a transient load error doesn't poison the process.
+const globalForEmbedder = globalThis as unknown as {
+  jobfoxEmbedder?: Promise<Embedder> | undefined;
+};
+
+function getEmbedder(): Promise<Embedder> {
+  globalForEmbedder.jobfoxEmbedder ??= createLocalEmbedder().catch((error: unknown) => {
+    globalForEmbedder.jobfoxEmbedder = undefined;
+    throw error;
+  });
+  return globalForEmbedder.jobfoxEmbedder;
+}
 
 /** Scores one job the same way pnpm score does. Returns why it failed, if it did. */
 async function scoreJob(client: Anthropic, id: string): Promise<string | null> {
@@ -110,17 +123,32 @@ async function scoreJob(client: Anthropic, id: string): Promise<string | null> {
     where: { id },
     include: { company: true, scores: true, label: true },
   });
-  embedder ??= createLocalEmbedder();
   const result = await scoreJobs({
     db,
     client,
-    embedder: await embedder,
+    embedder: await getEmbedder(),
     config,
     context: loadScoringContext(config, { resume: RESUME_FILE, preferences: PREFERENCES_FILE }),
     jobs: [job],
     alwaysInclude: new Set([id]),
   });
   return result.failures[0] ?? null;
+}
+
+export interface ScoreState {
+  error?: string;
+}
+
+/** Scores a single unscored job directly from its detail page. */
+export async function scoreOneJob(id: string): Promise<ScoreState> {
+  try {
+    const error = await scoreJob(new Anthropic(), jobId.parse(id));
+    if (error) return { error };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Scoring failed." };
+  }
+  refresh();
+  return {};
 }
 
 export interface PasteState {

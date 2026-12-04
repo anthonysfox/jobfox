@@ -1,10 +1,13 @@
 import Link from "next/link";
 import type { JobRow } from "@/lib/queries";
+import { isHimalayasUrl, safeHttpUrl } from "@/lib/urls";
 import { ScoreBadge } from "./ScoreBadge";
 import { StatusButtons } from "./StatusButtons";
 
 export function JobCard({ row }: { row: JobRow }) {
   const { job, score } = row;
+  const applyHref = safeHttpUrl(job.applyUrl);
+  const fromHimalayas = job.descriptionSource === "HIMALAYAS" || isHimalayasUrl(job.applyUrl);
   const where = [
     job.location,
     job.workplaceType !== "UNKNOWN" ? job.workplaceType.toLowerCase() : null,
@@ -34,9 +37,9 @@ export function JobCard({ row }: { row: JobRow }) {
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            {job.applyUrl && (
+            {applyHref && (
               <a
-                href={job.applyUrl}
+                href={applyHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rounded-md bg-stone-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-stone-700 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-300"
@@ -49,7 +52,7 @@ export function JobCard({ row }: { row: JobRow }) {
               <span className="text-xs text-stone-500">Jobs by Adzuna</span>
             )}
             {/* Himalayas' terms ask for a visible credit; the posting link above goes to them. */}
-            {job.descriptionSource === "HIMALAYAS" && (
+            {fromHimalayas && (
               <a href="https://himalayas.app" className="text-xs text-stone-500 hover:underline">
                 via Himalayas
               </a>

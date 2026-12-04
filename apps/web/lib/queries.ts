@@ -73,11 +73,21 @@ export type Tab = (typeof TABS)[number];
 
 export interface JobFilters {
   area: "all" | "local" | "remote";
-  source: "all" | "ats" | "hn" | "adzuna";
+  source: "all" | "ats" | "hn" | "himalayas" | "adzuna" | "manual";
   /** Same meaning as the employment filter in the config: "permanent" hides only known contract jobs. */
   type: "all" | "contract" | "permanent";
   minScore: number;
+  q: string;
 }
+
+const SOURCES = new Set<JobFilters["source"]>([
+  "all",
+  "ats",
+  "hn",
+  "himalayas",
+  "adzuna",
+  "manual",
+]);
 
 export function parseFilters(params: Record<string, string | string[] | undefined>): {
   tab: Tab;
@@ -92,9 +102,13 @@ export function parseFilters(params: Record<string, string | string[] | undefine
     tab,
     filters: {
       area: area === "local" || area === "remote" ? area : "all",
-      source: source === "ats" || source === "hn" || source === "adzuna" ? source : "all",
+      source:
+        source && SOURCES.has(source as JobFilters["source"])
+          ? (source as JobFilters["source"])
+          : "all",
       type: type === "contract" || type === "permanent" ? type : "all",
       minScore: Math.min(100, Math.max(0, Number(one("min")) || 0)),
+      q: (one("q") ?? "").trim().slice(0, 100),
     },
   };
 }
@@ -110,12 +124,19 @@ function matchesFilters({ job, score }: JobRow, filters: JobFilters): boolean {
   if (filters.type === "permanent" && job.employmentType === "CONTRACT") return false;
   const source = job.descriptionSource;
   if (filters.source === "hn" && source !== "HN_HIRING") return false;
+  if (filters.source === "himalayas" && source !== "HIMALAYAS") return false;
   if (filters.source === "adzuna" && source !== "ADZUNA") return false;
+  if (filters.source === "manual" && source !== "MANUAL") return false;
   if (
     filters.source === "ats" &&
     !(source === "GREENHOUSE" || source === "LEVER" || source === "ASHBY")
   ) {
     return false;
+  }
+  if (filters.q) {
+    const needle = filters.q.toLowerCase();
+    const haystack = `${job.title} ${job.company.name} ${job.location ?? ""}`.toLowerCase();
+    if (!haystack.includes(needle)) return false;
   }
   return filters.minScore === 0 || (score?.fitScore ?? 0) >= filters.minScore;
 }
@@ -133,16 +154,21 @@ function tabOf({ job, score }: JobRow): Tab {
 
 export async function listJobs(tab: Tab, filters: JobFilters) {
   const include = { company: true, scores: true, label: true } as const;
-  const [current, applied] = await Promise.all([
+  // Saved and applied jobs stay visible even after the 3-day discovery staleness window.
+  const [current, kept] = await Promise.all([
     findCurrentMatches(db, config.filters),
     db.job.findMany({
-      where: { status: "APPLIED" },
+      where: { status: { in: ["SAVED", "APPLIED"] } },
       include,
       orderBy: { statusChangedAt: "desc" },
     }),
   ]);
 
-  const rows = [...current, ...applied]
+  const byId = new Map<string, MatchedJob>();
+  for (const job of kept) byId.set(job.id, job);
+  for (const job of current) if (!byId.has(job.id)) byId.set(job.id, job);
+
+  const rows = [...byId.values()]
     .map((job): JobRow => ({ job, score: latestScore(job.scores) }))
     .filter((row) => matchesFilters(row, filters));
 
@@ -154,7 +180,8 @@ export async function listJobs(tab: Tab, filters: JobFilters) {
   return { rows: inTab, counts };
 }
 
-export async function getJob(id: string) {
+export async function getJob(id: string, options: { includeRecurringGaps?: boolean } = {}) {
+  const { includeRecurringGaps = true } = options;
   const job = await db.job.findUnique({
     where: { id },
     include: {
@@ -185,9 +212,14 @@ export async function getJob(id: string) {
           validation: validation.success ? validation.data : null,
         }
       : undefined;
-  const recurringGaps = draft?.gapReport
-    ? new Set((await getRecurringSkillGaps(db)).map((g) => g.tag))
-    : new Set<string>();
+  const recurringGaps =
+    includeRecurringGaps && draft?.gapReport
+      ? new Set(
+          (
+            await getRecurringSkillGaps(db, 3, { minFitScore: config.scoring.possibleThreshold })
+          ).map((g) => g.tag),
+        )
+      : new Set<string>();
   return { job, score: latestScore(job.scores), draft, recurringGaps };
 }
 

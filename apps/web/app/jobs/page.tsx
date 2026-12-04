@@ -21,6 +21,7 @@ function href(tab: Tab, filters: JobFilters): string {
   if (filters.source !== "all") params.set("source", filters.source);
   if (filters.type !== "all") params.set("type", filters.type);
   if (filters.minScore > 0) params.set("min", String(filters.minScore));
+  if (filters.q) params.set("q", filters.q);
   return `/jobs?${params.toString()}`;
 }
 
@@ -77,7 +78,9 @@ export default async function JobsPage({
             <option value="all">Any source</option>
             <option value="ats">Full ATS posting</option>
             <option value="hn">Hacker News</option>
+            <option value="himalayas">Himalayas</option>
             <option value="adzuna">Adzuna snippet</option>
+            <option value="manual">Pasted</option>
           </select>
         </label>
         <label className="flex items-center gap-1.5">
@@ -90,6 +93,16 @@ export default async function JobsPage({
             step={5}
             defaultValue={filters.minScore || ""}
             className={`${selectClass} w-20`}
+          />
+        </label>
+        <label className="flex items-center gap-1.5">
+          Search
+          <input
+            type="search"
+            name="q"
+            placeholder="Title or company"
+            defaultValue={filters.q}
+            className={`${selectClass} w-40`}
           />
         </label>
         <button
