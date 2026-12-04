@@ -34,7 +34,9 @@ export function toJob(job: GreenhouseJob, board: AtsBoard): Job {
 }
 
 function boardUrl(board: AtsBoard, path = ""): URL {
-  return new URL(`https://${GREENHOUSE_API_HOST}/v1/boards/${board.slug}/jobs${path}`);
+  return new URL(
+    `https://${GREENHOUSE_API_HOST}/v1/boards/${encodeURIComponent(board.slug)}/jobs${path}`,
+  );
 }
 
 export async function listGreenhouseJobs(http: HttpClient, board: AtsBoard): Promise<Job[]> {

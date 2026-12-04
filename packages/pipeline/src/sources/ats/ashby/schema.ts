@@ -7,6 +7,7 @@ const compensationComponentSchema = z.looseObject({
   compensationType: z.string(),
   // Missing entirely on non-cash components such as equity.
   currencyCode: z.string().nullish(),
+  interval: z.string().nullish(),
   minValue: z.number().nullable(),
   maxValue: z.number().nullable(),
 });

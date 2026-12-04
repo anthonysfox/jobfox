@@ -61,4 +61,49 @@ describe("getAshbyJob", () => {
       getAshbyJob(http(), board, "00000000-0000-0000-0000-000000000000"),
     ).resolves.toBeNull();
   });
+
+  it("returns null when the board itself is 404", async () => {
+    await expect(getAshbyJob(createFakeHttp([]), board, ID)).resolves.toBeNull();
+  });
+
+  it("ignores hourly salary components and rounds fractional annual values", async () => {
+    const first = jobBoard.jobs[0];
+    const modified = {
+      ...jobBoard,
+      jobs: [
+        {
+          ...first,
+          compensation: {
+            summaryComponents: [
+              {
+                minValue: 85,
+                maxValue: 100,
+                currencyCode: "USD",
+                interval: "1 HOUR",
+                compensationType: "Salary",
+              },
+            ],
+          },
+        },
+        {
+          ...first,
+          compensation: {
+            summaryComponents: [
+              {
+                minValue: 140000.4,
+                maxValue: 180000.7,
+                currencyCode: "USD",
+                interval: "1 YEAR",
+                compensationType: "Salary",
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const fake = createFakeHttp([{ match: (u) => u.toString() === BOARD_URL, body: modified }]);
+    const [hourly, annual] = await listAshbyJobs(fake, board);
+    expect(hourly?.salary).toBeNull();
+    expect(annual?.salary).toEqual({ min: 140000, max: 180001, currency: "USD" });
+  });
 });

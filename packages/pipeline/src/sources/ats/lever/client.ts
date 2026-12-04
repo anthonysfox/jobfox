@@ -28,6 +28,18 @@ export function toJob(posting: LeverPosting, board: AtsBoard): Job {
   const location = posting.categories.location ?? null;
   const description = buildDescription(posting);
 
+  // Skip hourly/monthly wages; Salary has no period and would mislead scoring's pay check.
+  const annualSalary =
+    posting.salaryRange &&
+    (!posting.salaryRange.interval || /year/i.test(posting.salaryRange.interval)) &&
+    (posting.salaryRange.min != null || posting.salaryRange.max != null)
+      ? {
+          min: posting.salaryRange.min != null ? Math.round(posting.salaryRange.min) : null,
+          max: posting.salaryRange.max != null ? Math.round(posting.salaryRange.max) : null,
+          currency: posting.salaryRange.currency ?? null,
+        }
+      : null;
+
   return {
     source: "LEVER",
     externalId: posting.id,
@@ -46,20 +58,16 @@ export function toJob(posting: LeverPosting, board: AtsBoard): Job {
     }),
     description: description || null,
     descriptionTruncated: false,
-    salary: posting.salaryRange
-      ? {
-          min: posting.salaryRange.min,
-          max: posting.salaryRange.max,
-          currency: posting.salaryRange.currency,
-        }
-      : null,
+    salary: annualSalary,
     postedAt: new Date(posting.createdAt),
     raw: posting,
   };
 }
 
 function postingsUrl(board: AtsBoard, path = ""): URL {
-  const url = new URL(`https://${LEVER_API_HOST}/v0/postings/${board.slug}${path}`);
+  const url = new URL(
+    `https://${LEVER_API_HOST}/v0/postings/${encodeURIComponent(board.slug)}${path}`,
+  );
   url.searchParams.set("mode", "json");
   return url;
 }

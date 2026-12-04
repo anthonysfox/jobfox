@@ -92,6 +92,15 @@ function earliest(a: Date | null, b: Date | null): Date | null {
   return a < b ? a : b;
 }
 
+function isHimalayasUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "himalayas.app" || host.endsWith(".himalayas.app");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Merge a new sighting into a job already in the database. Whichever side has
  * the better description source wins the main fields; gaps are filled from the other.
@@ -100,13 +109,19 @@ export function mergeCanonical(existing: CanonicalJob, incoming: CanonicalJob): 
   const incomingWins = rank(incoming.descriptionSource) >= rank(existing.descriptionSource);
   const [winner, other] = incomingWins ? [incoming, existing] : [existing, incoming];
   const description = winner.description ? winner : other;
+  // Himalayas' terms require using their link even when an ATS posting is also known.
+  const himalayasUrl = isHimalayasUrl(incoming.applyUrl)
+    ? incoming.applyUrl
+    : isHimalayasUrl(existing.applyUrl)
+      ? existing.applyUrl
+      : null;
 
   return {
     ...winner,
     description: description.description,
     descriptionSource: description.descriptionSource,
     // A pasted job may have no link; keep the one a source found.
-    applyUrl: winner.applyUrl || other.applyUrl,
+    applyUrl: himalayasUrl ?? (winner.applyUrl || other.applyUrl),
     workplaceType: winner.workplaceType !== "UNKNOWN" ? winner.workplaceType : other.workplaceType,
     employmentType:
       winner.employmentType !== "UNKNOWN" ? winner.employmentType : other.employmentType,

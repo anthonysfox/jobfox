@@ -21,7 +21,14 @@ export const leverPostingSchema = z.looseObject({
   descriptionPlain: z.string().default(""),
   lists: z.array(z.looseObject({ text: z.string(), content: z.string() })).default([]),
   additionalPlain: z.string().default(""),
-  salaryRange: z.looseObject({ min: z.number(), max: z.number(), currency: z.string() }).nullish(),
+  salaryRange: z
+    .looseObject({
+      min: z.number().nullish(),
+      max: z.number().nullish(),
+      currency: z.string().nullish(),
+      interval: z.string().nullish(),
+    })
+    .nullish(),
 });
 
 // The list endpoint returns a bare array, not an object.

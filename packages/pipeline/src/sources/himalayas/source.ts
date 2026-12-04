@@ -42,7 +42,11 @@ export function toJob(job: HimalayasJob): Job {
     description: description || null,
     descriptionTruncated: false,
     salary: annual
-      ? { min: job.minSalary ?? null, max: job.maxSalary ?? null, currency: job.currency ?? null }
+      ? {
+          min: job.minSalary != null ? Math.round(job.minSalary) : null,
+          max: job.maxSalary != null ? Math.round(job.maxSalary) : null,
+          currency: job.currency ?? null,
+        }
       : null,
     postedAt: new Date(job.pubDate * 1000),
     raw: job,

@@ -52,8 +52,8 @@ export function toJob(result: AdzunaJob, country: string): Job | null {
     descriptionTruncated: true,
     salary: hasRealSalary
       ? {
-          min: result.salary_min ?? null,
-          max: result.salary_max ?? null,
+          min: result.salary_min !== undefined ? Math.round(result.salary_min) : null,
+          max: result.salary_max !== undefined ? Math.round(result.salary_max) : null,
           currency: CURRENCY_BY_COUNTRY[country] ?? null,
         }
       : null,

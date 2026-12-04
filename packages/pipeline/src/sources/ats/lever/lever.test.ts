@@ -74,4 +74,21 @@ describe("getLeverJob", () => {
       getLeverJob(http(), board, "00000000-0000-0000-0000-000000000000"),
     ).resolves.toBeNull();
   });
+
+  it("ignores hourly salary ranges and rounds fractional annual salaries", async () => {
+    const hourly = {
+      ...postings[0],
+      salaryRange: { currency: "USD", interval: "per-hour-wage", min: 75, max: 95 },
+    };
+    const fractional = {
+      ...postings[0],
+      salaryRange: { currency: "USD", interval: "per-year-salary", min: 150000.4, max: 190000.6 },
+    };
+    const fake = createFakeHttp([
+      { match: (u) => u.toString() === LIST_URL, body: [hourly, fractional] },
+    ]);
+    const [hourlyJob, fractionalJob] = await listLeverJobs(fake, board);
+    expect(hourlyJob?.salary).toBeNull();
+    expect(fractionalJob?.salary).toEqual({ min: 150000, max: 190001, currency: "USD" });
+  });
 });

@@ -137,4 +137,22 @@ describe("mergeCanonical", () => {
     expect(merged.descriptionSource).toBe("GREENHOUSE");
     expect(merged.applyUrl).toBe("https://boards.greenhouse.io/acme/jobs/1");
   });
+
+  it("keeps Himalayas' apply link even when an ATS posting upgrades the description", () => {
+    const himalayas = canonicalize([
+      makeJob({
+        source: "HIMALAYAS",
+        url: "https://himalayas.app/companies/acme/jobs/1",
+        description: "Himalayas description",
+      }),
+    ]);
+
+    const upgraded = mergeCanonical(himalayas, greenhouse);
+    expect(upgraded.descriptionSource).toBe("GREENHOUSE");
+    expect(upgraded.applyUrl).toBe("https://himalayas.app/companies/acme/jobs/1");
+
+    const reversed = mergeCanonical(greenhouse, himalayas);
+    expect(reversed.descriptionSource).toBe("GREENHOUSE");
+    expect(reversed.applyUrl).toBe("https://himalayas.app/companies/acme/jobs/1");
+  });
 });
