@@ -33,6 +33,7 @@ interface Marker {
   project?: string;
   anchor: boolean;
   pairWith?: string;
+  after?: string;
   mustRetain: string[];
   priority?: number;
   immutable: boolean;
@@ -63,6 +64,7 @@ function parseMarker(line: string): Marker {
     if (key === "project" && value) marker.project = value;
     if (key === "anchor") marker.anchor = true;
     if (key === "pairWith" && value) marker.pairWith = value;
+    if (key === "after" && value) marker.after = value;
     if (key === "retain" && value) {
       marker.mustRetain.push(
         ...value
@@ -101,6 +103,8 @@ export interface ResumeBullet {
   anchor: boolean;
   /** ID of a bullet that must immediately follow this one. */
   pairWith?: string | undefined;
+  /** ID of a bullet that this bullet must appear somewhere after (avoiding forward references). */
+  after?: string | undefined;
   /** Phrases that must survive rewriting and compression (whitespace-normalized). */
   mustRetain: string[];
   /** 1 is most important; higher numbers are dropped first when the page overflows. */
@@ -202,6 +206,7 @@ export function parseResume(raw: string): ParsedResume {
         project: marker.project,
         anchor: marker.anchor,
         pairWith: marker.pairWith,
+        after: marker.after,
         mustRetain: marker.mustRetain,
         priority: marker.priority ?? UNMARKED_PRIORITY + bullets.length,
         immutable: marker.immutable,
@@ -412,6 +417,15 @@ export function matchesSummaryFraming(text: string, roleCategory: RoleCategory):
 // ---------------------------------------------------------------------------
 // Rules config: data/resume-rules.json.
 
+const summaryRetainRuleSchema = z.object({
+  phrase: z.string().min(1),
+  /** Only enforce for these role categories; omit to enforce for every role. */
+  roleCategories: z.array(ROLE_CATEGORY_ENUM).optional(),
+  /** Only enforce when the summary mentions this text (case/whitespace-insensitive). */
+  whenContains: z.string().min(1).optional(),
+});
+export type SummaryRetainRule = z.output<typeof summaryRetainRuleSchema>;
+
 export const rulesSchema = z.object({
   blockedTokens: z
     .array(z.object({ token: z.string().min(1), reason: z.string(), lastReviewed: z.string() }))
@@ -422,6 +436,8 @@ export const rulesSchema = z.object({
   requiredHeaders: z.array(z.string()).default([]),
   /** Optional extra required phrases per bullet ID (merged with inline `retain:"..."` markers). */
   mustRetain: z.record(z.string(), z.array(z.string().min(1))).default({}),
+  /** Required phrases in the tailored summary, optionally scoped by roleCategory or whenContains. */
+  summaryMustRetain: z.array(summaryRetainRuleSchema).default([]),
 });
 export type ResumeRules = z.output<typeof rulesSchema>;
 
@@ -475,6 +491,28 @@ export function requiredPhrasesFor(
 
 const normalizeWsText = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
+/** Required summary phrases missing from `summaryText`, respecting roleCategory and whenContains. */
+export function missingSummaryPhrases(
+  summaryText: string,
+  rules: Pick<ResumeRules, "summaryMustRetain">,
+  roleCategory?: RoleCategory,
+): string[] {
+  const normalized = normalizeWsText(summaryText);
+  const missing: string[] = [];
+  for (const rule of rules.summaryMustRetain) {
+    if (rule.roleCategories && (!roleCategory || !rule.roleCategories.includes(roleCategory))) {
+      continue;
+    }
+    if (rule.whenContains && !normalized.includes(normalizeWsText(rule.whenContains))) {
+      continue;
+    }
+    if (!normalized.includes(normalizeWsText(rule.phrase))) {
+      missing.push(rule.phrase);
+    }
+  }
+  return [...new Set(missing)];
+}
+
 /**
  * Problems in the resume and rules themselves, as opposed to in a draft.
  * Checked before drafting, so a blocked word in an immutable bullet fails once
@@ -496,6 +534,29 @@ export function resumeProblems(parsed: ParsedResume, rules: ResumeRules): string
         problems.push(
           `Bullet ${bullet.id} pairs with "${bullet.pairWith}", which isn't another bullet in the same entry.`,
         );
+      }
+    }
+    if (bullet.after) {
+      const prereq = byId.get(bullet.after);
+      if (!prereq || prereq.id === bullet.id || prereq.entry !== bullet.entry) {
+        problems.push(
+          `Bullet ${bullet.id} depends on after:"${bullet.after}", which isn't another bullet in the same entry.`,
+        );
+      } else {
+        // Detect cycles along `after` links.
+        const seen = new Set<string>([bullet.id]);
+        let cursor: ResumeBullet | undefined = prereq;
+        while (cursor?.after) {
+          if (seen.has(cursor.id)) {
+            problems.push(`Bullet ${bullet.id} has a cycle in its "after" dependencies.`);
+            break;
+          }
+          seen.add(cursor.id);
+          cursor = byId.get(cursor.after);
+        }
+        if (cursor && seen.has(cursor.id)) {
+          problems.push(`Bullet ${bullet.id} has a cycle in its "after" dependencies.`);
+        }
       }
     }
     const text = normalizeWsText(bullet.text);

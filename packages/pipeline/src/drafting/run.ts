@@ -129,6 +129,7 @@ export async function draftForJob({
     config: config.drafting,
     parsed,
     evidence,
+    summaryMustRetain: rules.summaryMustRetain,
   });
   const outcome = await draft(scorable, questions, job.scores[0], gaps.result);
 

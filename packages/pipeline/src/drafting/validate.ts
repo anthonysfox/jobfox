@@ -5,6 +5,7 @@ import { readStructured } from "../lib/structured.ts";
 import {
   findBlockedTokens,
   matchesSummaryFraming,
+  missingSummaryPhrases,
   requiredPhrasesFor,
   SUMMARY_FRAMING,
   type ResumeBullet,
@@ -161,8 +162,10 @@ export function findViolations(
       context.roleCategory && !matchesSummaryFraming(draft.summary.text, context.roleCategory)
         ? context.roleCategory
         : undefined;
+    const missingPhrases = missingSummaryPhrases(draft.summary.text, rules, context.roleCategory);
     found.push(
       checkText("summary", "summary", draft.summary.text, rules, {
+        ...(missingPhrases.length > 0 ? { missingPhrases } : {}),
         ...(summaryFraming ? { summaryFraming } : {}),
       }),
     );
@@ -238,7 +241,7 @@ async function repairText(
       : []),
     ...(violation.missingPhrases && violation.missingPhrases.length > 0
       ? [
-          `It dropped required phrases that must appear verbatim: ${violation.missingPhrases.map((p) => `"${p}"`).join(", ")}. Keep those exact phrases in the rewritten bullet without inventing new facts.`,
+          `It dropped required phrases that must appear verbatim: ${violation.missingPhrases.map((p) => `"${p}"`).join(", ")}. Keep those exact verified phrases in the rewritten ${kind} without inventing new facts${kind === "summary" ? ` (stay under ${MAX_SUMMARY_WORDS} words)` : ""}.`,
         ]
       : []),
     ...(violation.summaryFraming
@@ -264,13 +267,34 @@ async function repairText(
   return parsed.ok && parsed.data.text.trim() ? parsed.data.text.trim() : null;
 }
 
+/** Lines from the resume that back required phrases missing from a summary. */
+function supportingResumeLines(resume: string, phrases: string[]): string[] {
+  if (phrases.length === 0) return [];
+  const needles = phrases.map(normalizeWs);
+  return resume
+    .split("\n")
+    .map((line) => line.replace(/^\s*[-*]\s+/, "").trim())
+    .filter((line) => line && !line.startsWith("#"))
+    .filter((line) => {
+      const norm = normalizeWs(line);
+      return needles.some((n) => norm.includes(n));
+    });
+}
+
 const SUMMARY_RECHECKED =
   /^(Its numbers aren't in its sources|Sentence \d+ has numbers its sources don't|It's \d+ words; keep it under )/;
 
 /** The draft with one field replaced, its code checks run again. */
-function withField(draft: Draft, field: string, text: string, facts: Facts): Draft {
+function withField(
+  draft: Draft,
+  field: string,
+  text: string,
+  facts: Facts,
+  extraSources: string[] = [],
+): Draft {
   if (field === "summary" && draft.summary) {
-    const known = new Set(numbersIn(draft.summary.sources.join("\n")));
+    const sources = [...new Set([...draft.summary.sources, ...extraSources])];
+    const known = new Set(numbersIn(sources.join("\n")));
     const unsupported = [...new Set(numbersIn(text))].filter((n) => !known.has(n));
     const words = text.split(/\s+/).filter(Boolean).length;
     return {
@@ -278,6 +302,7 @@ function withField(draft: Draft, field: string, text: string, facts: Facts): Dra
       summary: {
         ...draft.summary,
         text,
+        sources,
         issues: [
           // Citation issues still stand; dash, number, and length checks run on the new text.
           ...draft.summary.issues.filter((i) => i !== DASH_ISSUE && !SUMMARY_RECHECKED.test(i)),
@@ -352,8 +377,12 @@ export async function validateWithRetries(
           const isSummary = v.field === "summary";
           const bullet = isSummary ? undefined : draft.bullets[Number(v.field.split(":")[1])];
           const text = isSummary ? (draft.summary?.text ?? "") : (bullet?.text ?? "");
+          const extraSources =
+            isSummary && v.missingPhrases?.length
+              ? supportingResumeLines(options.facts.resume, v.missingPhrases)
+              : [];
           const sources = isSummary
-            ? (draft.summary?.sources ?? [])
+            ? [...new Set([...(draft.summary?.sources ?? []), ...extraSources])]
             : bullet?.source
               ? [bullet.source]
               : [];
@@ -364,12 +393,12 @@ export async function validateWithRetries(
             v,
             options,
           );
-          return { field: v.field, label: v.label, fixed };
+          return { field: v.field, label: v.label, fixed, extraSources };
         }),
       );
-      for (const { field, label, fixed } of fixes) {
+      for (const { field, label, fixed, extraSources } of fixes) {
         if (fixed === null) continue;
-        draft = withField(draft, field, fixed, options.facts);
+        draft = withField(draft, field, fixed, options.facts, extraSources);
         repaired.add(label);
       }
     }

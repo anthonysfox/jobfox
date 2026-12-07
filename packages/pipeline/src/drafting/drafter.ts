@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { JobfoxConfig } from "../core/config.ts";
 import { readStructured } from "../lib/structured.ts";
 import { cleanJobDescription } from "../lib/clean-posting.ts";
-import type { Evidence, ParsedResume } from "../resume/rules.ts";
+import type { Evidence, ParsedResume, ResumeRules } from "../resume/rules.ts";
 import type { ScorableJob } from "../scoring/prompt.ts";
 import type { GapAnalysisResult } from "./gaps.ts";
 import { bulletIssues, messageIssues, summaryIssues, type Facts } from "./checks.ts";
@@ -92,6 +92,8 @@ export interface DrafterOptions {
   config: JobfoxConfig["drafting"];
   parsed: ParsedResume;
   evidence: Map<string, Evidence>;
+  /** Required summary phrases (from resume-rules.json), surfaced in the user turn. */
+  summaryMustRetain?: ResumeRules["summaryMustRetain"] | undefined;
 }
 
 /** Turns the writer's ID-keyed output into checked draft parts. */
@@ -179,6 +181,7 @@ export function createDrafter({
   config,
   parsed,
   evidence,
+  summaryMustRetain = [],
 }: DrafterOptions) {
   return async function draft(
     job: ScorableJob,
@@ -201,6 +204,7 @@ export function createDrafter({
             fit,
             analysis,
             job.description,
+            summaryMustRetain,
           ),
         },
       ],

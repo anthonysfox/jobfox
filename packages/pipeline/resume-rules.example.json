@@ -20,5 +20,15 @@
     "Never attach year counts to individual technologies.",
     "Never invent user counts or traction for personal projects."
   ],
-  "requiredHeaders": []
+  "requiredHeaders": [],
+  "summaryMustRetain": [
+    {
+      "phrase": "AWS Certified Solutions Architect - Associate",
+      "roleCategories": ["forward_deployed", "fullstack", "ai_llm"]
+    },
+    {
+      "phrase": "music web app",
+      "whenContains": "PlaylistFox"
+    }
+  ]
 }

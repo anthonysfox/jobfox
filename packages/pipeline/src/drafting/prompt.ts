@@ -135,16 +135,32 @@ export function isLikelyRecruiter(job: Pick<ScorableJob, "companyName" | "descri
 }
 
 /** The gap analysis as the drafting model sees it: what it may borrow and what to bridge. */
-export function formatGapAnalysis(analysis: GapAnalysisResult): string {
+export function formatGapAnalysis(
+  analysis: GapAnalysisResult,
+  summaryMustRetain: ResumeRules["summaryMustRetain"] = [],
+): string {
   const phrases = allowedJdPhrases(analysis);
   const bridges = analysis.adjacentBridges.map(
     (b) =>
       `- ${b.jdRequirement} (closest: ${b.closestProfileEquivalent}${b.evidenceId ? ` [${b.evidenceId}]` : ""})`,
   );
   const gaps = analysis.trueGaps.map((g) => `- ${g.rawLabel}`);
+  const applicableRetain = summaryMustRetain.filter(
+    (r) => !r.roleCategories || r.roleCategories.includes(analysis.roleCategory),
+  );
+  const retainBlock =
+    applicableRetain.length > 0
+      ? `\nSummary required phrases:\n${applicableRetain
+          .map((r) =>
+            r.whenContains
+              ? `- Include "${r.phrase}" whenever mentioning "${r.whenContains}".`
+              : `- Include "${r.phrase}".`,
+          )
+          .join("\n")}`
+      : "";
   return `<gap_analysis>
 Role category: ${analysis.roleCategory}
-Summary opening requirement: ${SUMMARY_FRAMING[analysis.roleCategory].guidance}
+Summary opening requirement: ${SUMMARY_FRAMING[analysis.roleCategory].guidance}${retainBlock}
 Allowed posting phrases:
 ${phrases.map((p) => `- ${p}`).join("\n") || "(none)"}
 Adjacent bridges (write a talk track for each):
@@ -165,9 +181,10 @@ export function buildDraftMessage(
   fit: FitNotes | undefined,
   analysis?: GapAnalysisResult,
   originalDescription: string | null = job.description,
+  summaryMustRetain: ResumeRules["summaryMustRetain"] = [],
 ): string {
   const parts = [buildJobMessage(job)];
-  if (analysis) parts.push(formatGapAnalysis(analysis));
+  if (analysis) parts.push(formatGapAnalysis(analysis, summaryMustRetain));
   if (isLikelyRecruiter({ ...job, description: originalDescription })) {
     parts.push(
       "<poster>A recruiter or staffing agency likely posted this job, so write the message to the recruiter.</poster>",

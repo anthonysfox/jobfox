@@ -68,7 +68,8 @@ describe("parseResume", () => {
 - Built PlaylistFox. <!-- id:exp_pf_core project:playlistfox anchor priority:2 -->
 - Wrote API clients respecting compliance terms. <!-- id:exp_pf_api project:playlistfox priority:9 retain:"compliance terms|API clients" -->
 - Modernized app. <!-- id:exp_mod project:ec priority:1 immutable pairWith:exp_flag -->
-- Built flag. <!-- id:exp_flag project:ec priority:4 -->`);
+- Built flag. <!-- id:exp_flag project:ec priority:4 -->
+- Ramped team onto migrated app. <!-- id:exp_onboard project:ec priority:11 after:exp_mod -->`);
     expect(extended.bullets[0]).toMatchObject({
       id: "exp_pf_core",
       project: "playlistfox",
@@ -85,6 +86,10 @@ describe("parseResume", () => {
       id: "exp_mod",
       pairWith: "exp_flag",
       immutable: true,
+    });
+    expect(extended.bullets[4]).toMatchObject({
+      id: "exp_onboard",
+      after: "exp_mod",
     });
     expect(extended.text).not.toContain("<!--");
   });
@@ -215,6 +220,17 @@ describe("resumeProblems", () => {
     ).toEqual([
       'The resume needs the exact header "Independent Software Development - Emerson, NJ".',
     ]);
+  });
+
+  it("flags invalid or cyclic after dependencies", () => {
+    const cyclic = parseResume(`## Experience
+### Acme
+- First bullet. <!-- id:a after:b -->
+- Second bullet. <!-- id:b after:a -->
+- Third bullet. <!-- id:c after:nonexistent -->`);
+    const found = resumeProblems(cyclic, rules([]));
+    expect(found.some((p) => p.includes("cycle"))).toBe(true);
+    expect(found.some((p) => p.includes('after:"nonexistent"'))).toBe(true);
   });
 });
 

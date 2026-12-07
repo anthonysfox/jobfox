@@ -49,7 +49,7 @@ Full-stack software engineer specializing in React and TypeScript, with 6+ years
 - Engineered the client-facing alert configuration dashboard in Laravel and JavaScript, used across hundreds of construction projects, where customers configured notifications for AI-detected job site events, time windows, recipient routing, and product upgrade paths. <!-- id:exp_ec_alert_dashboard project:earthcam-platform priority:3 -->
 - Delivered the customer admin portal for user and access management, modeling per-account RBAC permissions across projects so enterprise administrators could provision and manage their own users. <!-- id:exp_ec_admin_portal project:earthcam-platform priority:7 -->
 - Built the client-facing web interface for a partner integration marketplace, surfacing third-party provider data alongside job site documentation and project records. <!-- id:exp_ec_marketplace project:earthcam-platform priority:10 -->
-- Ramped the wider engineering team onto the migrated React and TypeScript codebase, onboarded incoming developers onto the team's Laravel services, and demoed shipped features to clients and other departments. <!-- id:exp_ec_onboarding project:earthcam-platform priority:11 -->
+- Ramped the wider engineering team onto the migrated React and TypeScript codebase, onboarded incoming developers onto the team's Laravel services, and demoed shipped features to clients and other departments. <!-- id:exp_ec_onboarding project:earthcam-platform priority:11 after:exp_ec_modernization -->
 
 ## Certifications & education
 AWS Certified Solutions Architect - Associate (SAA-C03), 2026

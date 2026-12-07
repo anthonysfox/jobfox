@@ -76,11 +76,12 @@ interface Line {
   entry?: string | undefined;
   /** Position of the drafted bullet that replaced this line, if any. */
   rank?: number;
-  /** Metadata from parseResume for project grouping and pairWith. */
+  /** Metadata from parseResume for project grouping, `after`, and `pairWith`. */
   id?: string | undefined;
   project?: string | undefined;
   anchor?: boolean;
   pairWith?: string | undefined;
+  after?: string | undefined;
   order?: number;
 }
 
@@ -129,6 +130,32 @@ function expandDropsForOrphans(resumeBullets: ResumeBullet[], dropping: Set<stri
     }
   }
   return expanded;
+}
+
+/**
+ * Enforce `after:<id>` ordering constraints so a bullet that references prior
+ * work never appears before the bullet introducing it. Runs before `resolvePairs`
+ * so paired bullets stay immediately adjacent while dependent bullets follow the pair.
+ */
+function resolveAfter(items: Line[]): Line[] {
+  const result = [...items];
+  for (let pass = 0; pass < result.length; pass++) {
+    let moved = false;
+    for (let i = 0; i < result.length; i++) {
+      const item = result[i];
+      if (!item?.after || item.after === item.id) continue;
+      const prereqIndex = result.findIndex((l) => l.id === item.after);
+      if (prereqIndex === -1 || i > prereqIndex) continue;
+      // Splicing out `item` at i < prereqIndex shifts prereq to prereqIndex - 1,
+      // so inserting at prereqIndex places `item` immediately after prereq.
+      result.splice(i, 1);
+      result.splice(prereqIndex, 0, item);
+      moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+  return result;
 }
 
 /** Move each bullet's `pairWith` target to immediately follow it, keeping all other order intact. */
@@ -203,7 +230,9 @@ function orderRun(
   }
 
   const extraLines: Line[] = additions.map((a) => ({ text: `${marker}${a.text}` }));
-  return resolvePairs([...rewrittenLines, ...extraLines, ...untouchedLines]).map((l) => l.text);
+  return resolvePairs(resolveAfter([...rewrittenLines, ...extraLines, ...untouchedLines])).map(
+    (l) => l.text,
+  );
 }
 
 export function tailorResume({
@@ -278,6 +307,7 @@ export function tailorResume({
       project: meta?.project,
       anchor: meta?.anchor ?? false,
       pairWith: meta?.pairWith,
+      after: meta?.after,
       order: index,
     };
     if (dropping.has(key)) {
