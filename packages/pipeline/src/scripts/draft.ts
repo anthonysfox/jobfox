@@ -52,7 +52,12 @@ async function main(): Promise<void> {
       if (error instanceof ResumeValidationExhaustedError) {
         for (const v of error.violations)
           console.error(
-            `  ! ${v.label}: ${[...v.blocked, ...(v.dashes ? ["dash"] : [])].join(", ")}`,
+            `  ! ${v.label}: ${[
+              ...v.blocked,
+              ...(v.dashes ? ["dash"] : []),
+              ...(v.missingPhrases?.map((p) => `missing "${p}"`) ?? []),
+              ...(v.summaryFraming ? [`${v.summaryFraming} framing`] : []),
+            ].join(", ")}`,
           );
         throw new Error(`${error.message} (draft ${error.savedDraftId ?? "not saved"})`);
       }

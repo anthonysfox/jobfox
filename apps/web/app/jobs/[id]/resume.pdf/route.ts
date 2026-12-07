@@ -22,7 +22,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { pdf } = await buildTailoredResume({
     resume,
     resumeBullets: parsed.bullets,
-    roleCategory: found.draft.gapReport?.analysis.roleCategory,
+    roleCategory: found.draft.gapReport?.roleCategory ?? found.draft.gapReport?.analysis.roleCategory,
     bullets: found.draft.bullets,
     summary: found.draft.summary,
     posting: found.job.description ?? "",

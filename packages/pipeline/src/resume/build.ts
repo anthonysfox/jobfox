@@ -32,26 +32,63 @@ type Built = RenderedResume & TailoredResume & { spacing: number };
  * immutable one. Static priorities make the cut deterministic: the same draft
  * always loses the same bullets.
  */
+/**
+ * Progressive drop sets by priority (highest number first), enforcing the
+ * orphan-free invariants:
+ * - An anchor bullet is never dropped while non-anchor bullets in its project survive.
+ * - If dropping an anchor would leave only non-anchor bullets in that project,
+ *   the entire project is dropped instead (unless any surviving bullet is immutable).
+ */
+export function buildDropPlan(meta: ResumeBullet[]): string[][] {
+  const projectKey = (b: ResumeBullet) => (b.project ? `${b.entry}::${b.project}` : null);
+  const candidates = meta
+    .filter((b) => !b.immutable)
+    // Highest number first; on a tie, the later bullet goes first.
+    .map((b, i) => ({ b, i }))
+    .sort((x, y) => y.b.priority - x.b.priority || y.i - x.i)
+    .map(({ b }) => b);
+
+  const surviving = new Set(meta.map((b) => b.id));
+  const dropped: string[] = [];
+  const plan: string[][] = [];
+
+  for (const candidate of candidates) {
+    if (!surviving.has(candidate.id)) continue;
+    const key = projectKey(candidate);
+    if (key && candidate.anchor) {
+      const siblings = meta.filter((b) => surviving.has(b.id) && projectKey(b) === key);
+      const nonAnchors = siblings.filter((b) => !b.anchor);
+      if (nonAnchors.length > 0) {
+        // Never orphan non-anchor bullets: either drop the whole project or skip if immutable.
+        if (siblings.some((b) => b.immutable)) continue;
+        for (const sibling of siblings) {
+          surviving.delete(sibling.id);
+          dropped.push(sibling.text);
+        }
+        plan.push([...dropped]);
+        continue;
+      }
+    }
+    surviving.delete(candidate.id);
+    dropped.push(candidate.text);
+    plan.push([...dropped]);
+  }
+  return plan;
+}
+
 export async function buildTailoredResume(
   options: Omit<TailorOptions, "maxAdditions" | "immutable" | "drop"> & {
-    /** The resume's bullets with IDs, priority, and the immutable flag (parseResume). */
+    /** The resume's bullets with IDs, priority, and metadata (parseResume). */
     resumeBullets?: ResumeBullet[];
   },
 ): Promise<Built> {
   const { resumeBullets: meta = [], ...rest } = options;
   const immutable = meta.filter((b) => b.immutable).map((b) => b.text);
-  const tailorOptions = { ...rest, immutable };
+  const tailorOptions = { ...rest, resumeBullets: meta, immutable };
   const built = await fitWithContent(tailorOptions);
   if (built) return built;
 
-  const droppable = meta
-    .filter((b) => !b.immutable)
-    // Highest number first; on a tie, the later bullet goes first.
-    .map((b, i) => ({ b, i }))
-    .sort((x, y) => y.b.priority - x.b.priority || y.i - x.i)
-    .map(({ b }) => b.text);
-  for (let count = 1; count <= droppable.length; count++) {
-    const drop = droppable.slice(0, count);
+  for (const drop of buildDropPlan(meta)) {
     for (const summary of options.summary ? [options.summary, null] : [null]) {
       const tailored = tailorResume({ ...tailorOptions, summary, maxAdditions: 0, drop });
       const fitted = await fitPage(tailored, MIN_SPACING);
@@ -69,9 +106,10 @@ async function fitWithContent(options: Omit<TailorOptions, "maxAdditions">): Pro
   const available = options.bullets.filter(
     (b) => b.entry !== undefined && b.issues.length === 0,
   ).length;
+  // Prefer keeping the tailored summary (even if spacing tightens slightly) before falling back to baseline.
   const summaries = options.summary ? [options.summary, null] : [null];
-  for (const minSpacing of [1, MIN_SPACING]) {
-    for (const summary of summaries) {
+  for (const summary of summaries) {
+    for (const minSpacing of [1, MIN_SPACING]) {
       for (let count = available; count >= 0; count--) {
         const tailored = tailorResume({ ...options, summary, maxAdditions: count });
         const built = await fitPage(tailored, minSpacing);

@@ -60,7 +60,13 @@ export function DraftPanel({
               <ul className="mt-1 list-disc pl-4 text-xs">
                 {draft.validation?.violations.map((v) => (
                   <li key={v.field}>
-                    {v.label}: {[...v.blocked, ...(v.dashes ? ["em or en dash"] : [])].join(", ")}
+                    {v.label}:{" "}
+                    {[
+                      ...v.blocked,
+                      ...(v.dashes ? ["em or en dash"] : []),
+                      ...(v.missingPhrases?.map((p) => `missing "${p}"`) ?? []),
+                      ...(v.summaryFraming ? [`${v.summaryFraming} framing`] : []),
+                    ].join(", ")}
                   </li>
                 ))}
               </ul>
@@ -249,7 +255,7 @@ function GapReportSection({
         <CopyButton text={markdown} label="Copy as Markdown" />
       </div>
       <p className="text-xs text-stone-500">
-        Role read as <span className={tag}>{analysis.roleCategory}</span>
+        Role read as <span className={tag}>{report.roleCategory ?? analysis.roleCategory}</span>
         {report.cached && " · analysis reused from the cache"}
       </p>
 

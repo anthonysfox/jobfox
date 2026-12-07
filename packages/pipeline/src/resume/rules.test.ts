@@ -54,7 +54,7 @@ export const PROFILE = `# Profile
 describe("parseResume", () => {
   const parsed = parseResume(RESUME);
 
-  it("reads IDs, priority, and the immutable flag from markers", () => {
+  it("reads IDs, project, anchor, pairWith, retain, priority, and immutable from markers", () => {
     expect(parsed.bullets.map((b) => [b.id, b.priority, b.immutable])).toEqual([
       ["exp_pf_core", 2, false],
       ["exp_pf_mcp", 4, false],
@@ -62,6 +62,31 @@ describe("parseResume", () => {
       ["exp_ec_alert", 3, false],
       [expect.stringMatching(/^exp_software_engineer/), expect.any(Number), false],
     ]);
+
+    const extended = parseResume(`## Experience
+### Independent
+- Built PlaylistFox. <!-- id:exp_pf_core project:playlistfox anchor priority:2 -->
+- Wrote API clients respecting compliance terms. <!-- id:exp_pf_api project:playlistfox priority:9 retain:"compliance terms|API clients" -->
+- Modernized app. <!-- id:exp_mod project:ec priority:1 immutable pairWith:exp_flag -->
+- Built flag. <!-- id:exp_flag project:ec priority:4 -->`);
+    expect(extended.bullets[0]).toMatchObject({
+      id: "exp_pf_core",
+      project: "playlistfox",
+      anchor: true,
+      mustRetain: [],
+    });
+    expect(extended.bullets[1]).toMatchObject({
+      id: "exp_pf_api",
+      project: "playlistfox",
+      anchor: false,
+      mustRetain: ["compliance terms", "API clients"],
+    });
+    expect(extended.bullets[2]).toMatchObject({
+      id: "exp_mod",
+      pairWith: "exp_flag",
+      immutable: true,
+    });
+    expect(extended.text).not.toContain("<!--");
   });
 
   it("puts unmarked bullets after every marked one in drop order", () => {

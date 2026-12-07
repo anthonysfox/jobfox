@@ -364,20 +364,25 @@ Emerson, NJ
   const skillOrder = (markdown: string) =>
     [...markdown.matchAll(/^- \*\*([^:*]+):\*\*/gm)].map((m) => m[1]);
 
-  it("orders skills categories for the role, with Languages rarely first", () => {
+  it("orders skills categories strictly by SKILLS_ORDER for each role", () => {
     const tailor = (roleCategory?: RoleCategory) =>
       skillOrder(
         tailorResume({ resume: parsed.text, bullets: [], posting: "", roleCategory }).markdown,
       );
     expect(tailor()).toEqual(["Languages", "Frontend", "Backend & APIs", "AI & Practices"]);
     expect(tailor("fullstack")).toEqual([
+      "Languages",
       "Frontend",
       "Backend & APIs",
       "AI & Practices",
-      "Languages",
     ]);
     expect(tailor("ai_llm")).toEqual(["AI & Practices", "Backend & APIs", "Frontend", "Languages"]);
-    expect(tailor("forward_deployed")[0]).toBe("Backend & APIs");
+    expect(tailor("forward_deployed")).toEqual([
+      "Backend & APIs",
+      "AI & Practices",
+      "Languages",
+      "Frontend",
+    ]);
   });
 
   it("never replaces an immutable bullet, even with an unflagged rewrite", () => {

@@ -30,16 +30,47 @@ export function stripMarkers(text: string): string {
 
 interface Marker {
   id?: string;
+  project?: string;
+  anchor: boolean;
+  pairWith?: string;
+  mustRetain: string[];
   priority?: number;
   immutable: boolean;
 }
 
 function parseMarker(line: string): Marker {
   const body = MARKER.exec(line)?.[1] ?? "";
-  const marker: Marker = { immutable: false };
-  for (const part of body.split(/\s+/).filter(Boolean)) {
-    const [key, value] = part.split(":");
+  const marker: Marker = { anchor: false, mustRetain: [], immutable: false };
+  for (const match of body.matchAll(/(\w+):"([^"]*)"|(\S+)/g)) {
+    const quotedKey = match[1];
+    const quotedVal = match[2];
+    if (quotedKey !== undefined && quotedVal !== undefined) {
+      if (quotedKey === "retain") {
+        marker.mustRetain.push(
+          ...quotedVal
+            .split("|")
+            .map((p) => p.trim())
+            .filter(Boolean),
+        );
+      }
+      continue;
+    }
+    const part = match[3] ?? "";
+    const colon = part.indexOf(":");
+    const key = colon === -1 ? part : part.slice(0, colon);
+    const value = colon === -1 ? undefined : part.slice(colon + 1);
     if (key === "id" && value) marker.id = value;
+    if (key === "project" && value) marker.project = value;
+    if (key === "anchor") marker.anchor = true;
+    if (key === "pairWith" && value) marker.pairWith = value;
+    if (key === "retain" && value) {
+      marker.mustRetain.push(
+        ...value
+          .split("|")
+          .map((p) => p.trim())
+          .filter(Boolean),
+      );
+    }
     if (key === "priority" && value && Number.isFinite(Number(value))) {
       marker.priority = Number(value);
     }
@@ -64,6 +95,14 @@ export interface ResumeBullet {
   text: string;
   /** The entry (role or project line) the bullet sits under. */
   entry: string;
+  /** Project group within an entry (e.g. "playlistfox", "jobfox"). */
+  project?: string | undefined;
+  /** The bullet that introduces the project; always leads its project group. */
+  anchor: boolean;
+  /** ID of a bullet that must immediately follow this one. */
+  pairWith?: string | undefined;
+  /** Phrases that must survive rewriting and compression (whitespace-normalized). */
+  mustRetain: string[];
   /** 1 is most important; higher numbers are dropped first when the page overflows. */
   priority: number;
   /** Passed through verbatim: never sent to the model as rewritable. */
@@ -160,6 +199,10 @@ export function parseResume(raw: string): ParsedResume {
         id,
         text,
         entry,
+        project: marker.project,
+        anchor: marker.anchor,
+        pairWith: marker.pairWith,
+        mustRetain: marker.mustRetain,
         priority: marker.priority ?? UNMARKED_PRIORITY + bullets.length,
         immutable: marker.immutable,
         marked: marker.id !== undefined,
@@ -309,6 +352,63 @@ export const ROLE_CATEGORIES = [
 export const ROLE_CATEGORY_ENUM = z.enum(ROLE_CATEGORIES);
 export type RoleCategory = z.infer<typeof ROLE_CATEGORY_ENUM>;
 
+/**
+ * Explicit skills category render order per role category, tuned by hand rather
+ * than inferred by the model. Unlisted categories keep their original order after these.
+ */
+export const SKILLS_ORDER: Record<RoleCategory, readonly string[]> = {
+  frontend_ui: [
+    "Frontend",
+    "State & Rendering",
+    "Backend & APIs",
+    "Data & Cloud",
+    "Languages",
+    "AI & Practices",
+  ],
+  ai_llm: ["AI & Practices", "Backend & APIs", "Data & Cloud", "Frontend", "Languages"],
+  forward_deployed: ["Backend & APIs", "Data & Cloud", "AI & Practices", "Languages", "Frontend"],
+  fullstack: ["Languages", "Frontend", "Backend & APIs", "Data & Cloud", "AI & Practices"],
+  product: ["Frontend", "Backend & APIs", "Languages", "Data & Cloud", "AI & Practices"],
+};
+
+export interface SummaryFramingRule {
+  /** Deterministic pattern the tailored summary's opening must satisfy. */
+  pattern: RegExp;
+  /** Explicit prompt & retry instruction for this role category. */
+  guidance: string;
+}
+
+/** Required opening framing per role category, checked in code after generation. */
+export const SUMMARY_FRAMING: Record<RoleCategory, SummaryFramingRule> = {
+  frontend_ui: {
+    pattern: /^frontend[- ]focused\b/i,
+    guidance: 'Open with "Frontend-focused" (for example: "Frontend-focused full-stack engineer...").',
+  },
+  fullstack: {
+    pattern: /^full[- ]stack\b/i,
+    guidance: 'Open with "Full-stack" (for example: "Full-stack software engineer...").',
+  },
+  ai_llm: {
+    pattern: /^(?:ai|llm|full[- ]stack\b[^.]{0,60}\b(?:llm|ai))/i,
+    guidance:
+      'Lead the opening sentence with shipped LLM/AI work (for example: "Full-stack engineer shipping LLM features...").',
+  },
+  forward_deployed: {
+    pattern: /^(?:customer[- ]facing|client[- ]facing|forward[- ]deployed)\b/i,
+    guidance:
+      'Open with customer-facing or forward-deployed delivery framing (for example: "Customer-facing full-stack engineer...").',
+  },
+  product: {
+    pattern: /^product[- ](?:minded|focused|oriented)\b/i,
+    guidance: 'Open with "Product-minded" (for example: "Product-minded full-stack engineer...").',
+  },
+};
+
+export function matchesSummaryFraming(text: string, roleCategory: RoleCategory): boolean {
+  const normalized = text.trim().replace(/\s+/g, " ");
+  return SUMMARY_FRAMING[roleCategory].pattern.test(normalized);
+}
+
 // ---------------------------------------------------------------------------
 // Rules config: data/resume-rules.json.
 
@@ -320,6 +420,8 @@ export const rulesSchema = z.object({
   claimBoundaries: z.array(z.string()).default([]),
   /** Entry headers that must appear exactly, e.g. "Independent Software Development - Emerson, NJ". */
   requiredHeaders: z.array(z.string()).default([]),
+  /** Optional extra required phrases per bullet ID (merged with inline `retain:"..."` markers). */
+  mustRetain: z.record(z.string(), z.array(z.string().min(1))).default({}),
 });
 export type ResumeRules = z.output<typeof rulesSchema>;
 
@@ -363,6 +465,16 @@ export function findBlockedTokens(
   return rules.blockedTokens.filter((b) => tokenPattern(b.token).test(text)).map((b) => b.token);
 }
 
+/** All phrases that must survive rewriting for a bullet (from its marker and rules). */
+export function requiredPhrasesFor(
+  bullet: Pick<ResumeBullet, "id" | "mustRetain">,
+  rules?: Pick<ResumeRules, "mustRetain">,
+): string[] {
+  return [...new Set([...bullet.mustRetain, ...(rules?.mustRetain[bullet.id] ?? [])])];
+}
+
+const normalizeWsText = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
 /**
  * Problems in the resume and rules themselves, as opposed to in a draft.
  * Checked before drafting, so a blocked word in an immutable bullet fails once
@@ -370,10 +482,29 @@ export function findBlockedTokens(
  */
 export function resumeProblems(parsed: ParsedResume, rules: ResumeRules): string[] {
   const problems: string[] = [];
+  const byId = new Map(parsed.bullets.map((b) => [b.id, b]));
   for (const bullet of parsed.bullets.filter((b) => b.immutable)) {
     const blocked = findBlockedTokens(bullet.text, rules);
     if (blocked.length > 0) {
       problems.push(`Immutable bullet ${bullet.id} uses blocked words: ${blocked.join(", ")}.`);
+    }
+  }
+  for (const bullet of parsed.bullets) {
+    if (bullet.pairWith) {
+      const partner = byId.get(bullet.pairWith);
+      if (!partner || partner.id === bullet.id || partner.entry !== bullet.entry) {
+        problems.push(
+          `Bullet ${bullet.id} pairs with "${bullet.pairWith}", which isn't another bullet in the same entry.`,
+        );
+      }
+    }
+    const text = normalizeWsText(bullet.text);
+    for (const phrase of requiredPhrasesFor(bullet, rules)) {
+      if (!text.includes(normalizeWsText(phrase))) {
+        problems.push(
+          `Bullet ${bullet.id} requires phrase "${phrase}", which isn't in its original text.`,
+        );
+      }
     }
   }
   const headers = new Set(parsed.bullets.map((b) => b.entry));

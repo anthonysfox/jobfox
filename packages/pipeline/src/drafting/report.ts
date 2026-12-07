@@ -1,9 +1,11 @@
 import { z } from "zod";
-import type { GapTag } from "../resume/rules.ts";
+import { ROLE_CATEGORY_ENUM, SUMMARY_FRAMING, type GapTag } from "../resume/rules.ts";
 import { storedGapAnalysisSchema } from "./gaps.ts";
 
 /** ApplicationDraft.gapReport as stored; null for drafts from before gap analysis. */
 export const storedGapReportSchema = z.object({
+  /** Resolved role category, surfaced at top level for diagnostics (falls back to analysis.roleCategory). */
+  roleCategory: ROLE_CATEGORY_ENUM.optional(),
   analysis: storedGapAnalysisSchema,
   talkTracks: z.array(z.object({ jdRequirement: z.string(), interviewTalkTrack: z.string() })),
   cached: z.boolean().default(false),
@@ -22,6 +24,8 @@ export const storedValidationSchema = z.object({
         label: z.string(),
         blocked: z.array(z.string()),
         dashes: z.boolean(),
+        missingPhrases: z.array(z.string()).optional(),
+        summaryFraming: ROLE_CATEGORY_ENUM.optional(),
       }),
     )
     .default([]),
@@ -39,11 +43,13 @@ export function formatGapReport(
   recurring: ReadonlySet<GapTag>,
 ): string {
   const { analysis, talkTracks } = report;
+  const roleCategory = report.roleCategory ?? analysis.roleCategory;
   const track = new Map(talkTracks.map((t) => [t.jdRequirement, t.interviewTalkTrack]));
   const lines = [
     `# Gap & screen prep: ${title}`,
     "",
-    `Role category: ${analysis.roleCategory}`,
+    `Role category: ${roleCategory}`,
+    `Expected summary framing: ${SUMMARY_FRAMING[roleCategory].guidance}`,
     "",
   ];
 

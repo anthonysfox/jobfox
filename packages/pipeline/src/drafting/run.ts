@@ -53,6 +53,8 @@ export interface DraftForJobOptions {
 
 /** What's stored in ApplicationDraft.gapReport. */
 export interface GapReport {
+  /** Resolved role category from Pass 1, surfaced at the top level for diagnostics. */
+  roleCategory: GapAnalysisResult["roleCategory"];
   analysis: GapAnalysisResult;
   talkTracks: TalkTrack[];
   /** Whether the analysis came from the cache. */
@@ -139,6 +141,7 @@ export async function draftForJob({
   const save = (final: Draft, validation: ValidationRecord) => {
     const known = [...costs, estimateCost(config.drafting.fastModel, retryUsage)];
     const report: GapReport = {
+      roleCategory: gaps.result.roleCategory,
       analysis: gaps.result,
       talkTracks: final.talkTracks,
       cached: gaps.cached,
@@ -168,6 +171,8 @@ export async function draftForJob({
       model: config.drafting.fastModel,
       rules,
       facts,
+      resumeBullets: parsed.bullets,
+      roleCategory: gaps.result.roleCategory,
       onUsage: (usage) => {
         addUsage(retryUsage, usage);
       },

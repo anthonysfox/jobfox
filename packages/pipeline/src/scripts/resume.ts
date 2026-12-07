@@ -50,10 +50,11 @@ async function main(): Promise<void> {
 
     const parsed = parseResume(readResumeSource());
     const resume = parsed.text;
+    const gapReport = storedGapReportSchema.safeParse(draft.gapReport).data;
     const tailored = await buildTailoredResume({
       resume,
       resumeBullets: parsed.bullets,
-      roleCategory: storedGapReportSchema.safeParse(draft.gapReport).data?.analysis.roleCategory,
+      roleCategory: gapReport?.roleCategory ?? gapReport?.analysis.roleCategory,
       bullets: storedBulletsSchema.parse(draft.bullets),
       summary: storedSummarySchema.nullable().parse(draft.summary),
       posting: job.description ?? "",

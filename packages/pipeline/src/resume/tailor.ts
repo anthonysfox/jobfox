@@ -1,7 +1,12 @@
 import { comparable } from "../drafting/checks.ts";
 import type { DraftBullet, DraftSummary } from "../drafting/drafter.ts";
 import { LIST_ITEM, listEntries } from "./entries.ts";
-import { tokenPattern, type RoleCategory } from "./rules.ts";
+import {
+  SKILLS_ORDER,
+  tokenPattern,
+  type ResumeBullet,
+  type RoleCategory,
+} from "./rules.ts";
 
 /*
  * Builds a tailored copy of my resume Markdown from a draft, with plain string
@@ -38,6 +43,8 @@ export interface TailorOptions {
   maxAdditions?: number;
   /** From the gap analysis; orders the skills lines. */
   roleCategory?: RoleCategory | undefined;
+  /** Parsed bullet metadata (IDs, project groups, anchors, pairWith, immutable). */
+  resumeBullets?: ResumeBullet[] | undefined;
   /** Texts of immutable bullets, which no rewrite may replace. */
   immutable?: string[];
   /** Texts of resume bullets to leave out. */
@@ -59,6 +66,7 @@ export interface TailoredResume {
 const SUMMARY_HEADING = /^## (summary|profile|about)\b/i;
 
 const SKILL_LINE = /^(\s*[-*]\s+\*\*[^*]+\*\*\s*)(.+)$/;
+const SKILL_CATEGORY = /^\s*[-*]\s+\*\*([^*]+?):?\*\*:?\s*/;
 
 interface Line {
   text: string;
@@ -68,6 +76,12 @@ interface Line {
   entry?: string | undefined;
   /** Position of the drafted bullet that replaced this line, if any. */
   rank?: number;
+  /** Metadata from parseResume for project grouping and pairWith. */
+  id?: string | undefined;
+  project?: string | undefined;
+  anchor?: boolean;
+  pairWith?: string | undefined;
+  order?: number;
 }
 
 function orderSkills(items: string, posting: string): string {
@@ -81,23 +95,115 @@ function orderSkills(items: string, posting: string): string {
   return [...skills.filter(mentioned), ...skills.filter((s) => !mentioned(s))].join(", ");
 }
 
-/**
- * Skills categories in order of what each kind of role reads first, matched by
- * keyword against the category name. Unmatched categories keep their order
- * after the matched ones.
- */
-const SKILL_ORDER: Record<RoleCategory, RegExp[]> = {
-  frontend_ui: [/front/i, /lang/i, /back|api/i, /data|cloud/i, /\bai\b/i],
-  fullstack: [/front/i, /back|api/i, /data|cloud/i, /\bai\b/i, /lang/i],
-  ai_llm: [/\bai\b/i, /back|api/i, /data|cloud/i, /front/i, /lang/i],
-  forward_deployed: [/back|api/i, /front/i, /\bai\b/i, /data|cloud/i, /lang/i],
-  product: [/front/i, /back|api/i, /\bai\b/i, /data|cloud/i, /lang/i],
-};
-
 function skillRank(line: string, role: RoleCategory): number {
-  const category = SKILL_LINE.exec(line)?.[1] ?? "";
-  const index = SKILL_ORDER[role].findIndex((pattern) => pattern.test(category));
-  return index === -1 ? SKILL_ORDER[role].length : index;
+  const category = SKILL_CATEGORY.exec(line)?.[1]?.replace(/:+$/, "").trim().toLowerCase() ?? "";
+  const order = SKILLS_ORDER[role];
+  const index = order.findIndex((name) => name.toLowerCase() === category);
+  return index === -1 ? order.length : index;
+}
+
+/**
+ * Enforce the orphan-free invariant defensively: if a drop set removes all
+ * anchor bullets for a project, drop that project's remaining mutable bullets too.
+ */
+function expandDropsForOrphans(resumeBullets: ResumeBullet[], dropping: Set<string>): Set<string> {
+  if (resumeBullets.length === 0 || dropping.size === 0) return dropping;
+  const expanded = new Set(dropping);
+  const byProject = new Map<string, ResumeBullet[]>();
+  for (const b of resumeBullets) {
+    if (!b.project) continue;
+    const key = `${comparable(b.entry)}::${b.project}`;
+    const list = byProject.get(key) ?? [];
+    list.push(b);
+    byProject.set(key, list);
+  }
+  for (const group of byProject.values()) {
+    const anchors = group.filter((b) => b.anchor);
+    if (anchors.length === 0) continue;
+    const anyAnchorDropped = anchors.some((a) => expanded.has(comparable(a.text)));
+    const survivingAnchors = anchors.some((a) => !expanded.has(comparable(a.text)));
+    if (anyAnchorDropped && !survivingAnchors) {
+      for (const b of group) {
+        if (!b.immutable) expanded.add(comparable(b.text));
+      }
+    }
+  }
+  return expanded;
+}
+
+/** Move each bullet's `pairWith` target to immediately follow it, keeping all other order intact. */
+function resolvePairs(items: Line[]): Line[] {
+  const result = [...items];
+  const owners = items.filter((l) => l.pairWith);
+  for (const owner of owners) {
+    const targetId = owner.pairWith;
+    if (!targetId || targetId === owner.id) continue;
+    const targetIndex = result.findIndex((l) => l.id === targetId);
+    if (targetIndex === -1) continue;
+    const [target] = result.splice(targetIndex, 1);
+    const ownerIndex = result.indexOf(owner);
+    if (ownerIndex === -1 || !target) continue;
+    result.splice(ownerIndex + 1, 0, target);
+  }
+  return result;
+}
+
+/**
+ * Rank bullets within one experience entry by project group:
+ * 1. Score each bullet (rewritten bullets by draft rank, untouched below).
+ * 2. Group bullets by project (ungrouped bullets form 1-item groups).
+ * 3. Score each group as the max bullet score within it.
+ * 4. Order groups by group score descending (ties keep original order).
+ * 5. Within a group, place anchor bullet(s) first, then the rest by score.
+ * 6. Insert entry additions after rewritten groups, before untouched groups.
+ * 7. Resolve `pairWith` last so the named partner immediately follows its owner.
+ */
+function orderRun(
+  run: Line[],
+  additions: { text: string; entry: string }[],
+  marker: string,
+  totalRewrites: number,
+): string[] {
+  const scoreOf = (line: Line) => (line.rank !== undefined ? totalRewrites - line.rank : -1);
+
+  interface Group {
+    key: string;
+    firstOrder: number;
+    items: Line[];
+  }
+  const groups = new Map<string, Group>();
+  run.forEach((line, idx) => {
+    const key = line.project ? `project:${line.project}` : `line:${line.id ?? idx}`;
+    const existing = groups.get(key);
+    if (existing) existing.items.push(line);
+    else groups.set(key, { key, firstOrder: line.order ?? idx, items: [line] });
+  });
+
+  const rankedGroups = [...groups.values()]
+    .map((group) => ({
+      ...group,
+      maxScore: Math.max(...group.items.map(scoreOf)),
+    }))
+    .sort((a, b) => b.maxScore - a.maxScore || a.firstOrder - b.firstOrder);
+
+  const sortWithin = (items: Line[]) =>
+    [...items].sort(
+      (a, b) =>
+        Number(Boolean(b.anchor)) - Number(Boolean(a.anchor)) ||
+        scoreOf(b) - scoreOf(a) ||
+        (a.order ?? 0) - (b.order ?? 0),
+    );
+
+  const rewrittenLines: Line[] = [];
+  const untouchedLines: Line[] = [];
+  for (const group of rankedGroups) {
+    const sorted = sortWithin(group.items);
+    if (group.maxScore >= 0) rewrittenLines.push(...sorted);
+    else untouchedLines.push(...sorted);
+  }
+
+  const extraLines: Line[] = additions.map((a) => ({ text: `${marker}${a.text}` }));
+  return resolvePairs([...rewrittenLines, ...extraLines, ...untouchedLines]).map((l) => l.text);
 }
 
 export function tailorResume({
@@ -108,11 +214,16 @@ export function tailorResume({
   contact = [],
   maxAdditions = Infinity,
   roleCategory,
+  resumeBullets = [],
   immutable = [],
   drop = [],
 }: TailorOptions): TailoredResume {
-  const locked = new Set(immutable.map(comparable));
-  const dropping = new Set(drop.map(comparable));
+  const locked = new Set([
+    ...immutable.map(comparable),
+    ...resumeBullets.filter((b) => b.immutable).map((b) => comparable(b.text)),
+  ]);
+  const dropping = expandDropsForOrphans(resumeBullets, new Set(drop.map(comparable)));
+  const metaByKey = new Map(resumeBullets.map((b) => [comparable(b.text), b]));
   let dropped = 0;
   const usable = bullets
     .map((bullet, rank) => ({ bullet, rank, source: comparable(bullet.source) }))
@@ -161,18 +272,28 @@ export function tailorResume({
     }
 
     const key = comparable(content);
+    const meta = metaByKey.get(key);
+    const metaFields = {
+      id: meta?.id,
+      project: meta?.project,
+      anchor: meta?.anchor ?? false,
+      pairWith: meta?.pairWith,
+      order: index,
+    };
     if (dropping.has(key)) {
       dropped++;
-      return { text, entry, dropped: true };
+      return { text, entry, ...metaFields, dropped: true };
     }
-    if (locked.has(key)) return { text, entry };
-    // The source may quote part of a line; require it to cover most of the line.
-    const match = rewrites.find(
-      (b) => !used.has(b.rank) && key.includes(b.source) && b.source.length >= key.length / 2,
-    );
-    if (!match) return { text, entry };
+    if (locked.has(key)) return { text, entry, ...metaFields };
+    // Match by bullet ID first when available, falling back to source text for older drafts.
+    const match =
+      (meta?.id ? rewrites.find((b) => !used.has(b.rank) && b.bullet.id === meta.id) : undefined) ??
+      rewrites.find(
+        (b) => !used.has(b.rank) && key.includes(b.source) && b.source.length >= key.length / 2,
+      );
+    if (!match) return { text, entry, ...metaFields };
     used.add(match.rank);
-    return { text: `${marker}${match.bullet.text}`, rank: match.rank, entry };
+    return { text: `${marker}${match.bullet.text}`, rank: match.rank, entry, ...metaFields };
   });
 
   // Order the skills lines for the role (a stable sort keeps ties in place).
@@ -191,8 +312,7 @@ export function tailorResume({
     });
   }
 
-  // Reorder each run of consecutive list items: replaced first by rank, then
-  // new bullets for the entry, then the rest in their original order.
+  // Reorder each run of consecutive list items by project group, anchors, and pairs.
   const out: string[] = [];
   let run: Line[] = [];
   let added = 0;
@@ -200,18 +320,11 @@ export function tailorResume({
     const first = run[0];
     if (!first) return;
     const marker = LIST_ITEM.exec(first.text)?.[1] ?? "- ";
-    const replaced = run
-      .filter((l) => l.rank !== undefined)
-      .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
     const entry = first.entry === undefined ? undefined : comparable(first.entry);
     const extra = additions.filter((a) => entry !== undefined && a.entry === entry);
     additions = additions.filter((a) => !extra.includes(a));
     added += extra.length;
-    out.push(
-      ...replaced.map((l) => l.text),
-      ...extra.map((a) => `${marker}${a.text}`),
-      ...run.filter((l) => l.rank === undefined).map((l) => l.text),
-    );
+    out.push(...orderRun(run, extra, marker, rewrites.length));
     run = [];
   };
   for (const line of lines) {

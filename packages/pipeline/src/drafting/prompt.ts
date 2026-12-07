@@ -5,6 +5,7 @@ import {
   profileRules,
   type ResumeRules,
   resumeForPrompt,
+  SUMMARY_FRAMING,
 } from "../resume/rules.ts";
 import { buildJobMessage, type ScorableJob } from "../scoring/prompt.ts";
 import { allowedJdPhrases, type GapAnalysisResult } from "./gaps.ts";
@@ -143,6 +144,7 @@ export function formatGapAnalysis(analysis: GapAnalysisResult): string {
   const gaps = analysis.trueGaps.map((g) => `- ${g.rawLabel}`);
   return `<gap_analysis>
 Role category: ${analysis.roleCategory}
+Summary opening requirement: ${SUMMARY_FRAMING[analysis.roleCategory].guidance}
 Allowed posting phrases:
 ${phrases.map((p) => `- ${p}`).join("\n") || "(none)"}
 Adjacent bridges (write a talk track for each):
