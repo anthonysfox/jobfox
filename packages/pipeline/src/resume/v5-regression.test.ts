@@ -488,5 +488,28 @@ describe("v5 regression: Scalr Forward Deployed Engineer fixture", () => {
     );
     expect(feBlock).not.toContain("AWS Certified Solutions Architect - Associate");
     expect(feBlock).toContain('Include "music web app" whenever mentioning "PlaylistFox".');
+
+    // Stray space in "Playlist Fox" still triggers whenContains: "PlaylistFox",
+    // and an en-dash in the AWS cert is caught as a dash issue rather than a spurious missing phrase.
+    const spacedAndEnDash = {
+      ...SCALR_BAD_V4_DRAFT,
+      summary: {
+        ...baseSummary,
+        text: "Customer-facing full-stack engineer with 6+ years building apps. Built Playlist Fox in Next.js. AWS Certified Solutions Architect \u2013 Associate.",
+      },
+      bullets: [],
+    };
+    const spacedErr = (() => {
+      try {
+        assertValid(spacedAndEnDash, summaryRules, { roleCategory: "forward_deployed" });
+        return null;
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(spacedErr).toBeInstanceOf(MissingRequiredPhraseError);
+    const spacedViolation = (spacedErr as MissingRequiredPhraseError).violations[0];
+    expect(spacedViolation?.dashes).toBe(true);
+    expect(spacedViolation?.missingPhrases).toEqual(["music web app"]);
   });
 });

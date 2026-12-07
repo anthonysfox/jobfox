@@ -490,6 +490,12 @@ export function requiredPhrasesFor(
 }
 
 const normalizeWsText = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+const normalizeSummaryText = (s: string) => normalizeWsText(s.replace(/[\u2013\u2014]/g, "-"));
+
+/** Matches `trigger` tolerating camelCase spacing ("PlaylistFox" matches "Playlist Fox" / "Playlist\nFox"). */
+function matchesSummaryTrigger(text: string, trigger: string): boolean {
+  return tokenPattern(trigger.replace(/([a-z])([A-Z])/g, "$1 $2")).test(text);
+}
 
 /** Required summary phrases missing from `summaryText`, respecting roleCategory and whenContains. */
 export function missingSummaryPhrases(
@@ -497,16 +503,16 @@ export function missingSummaryPhrases(
   rules: Pick<ResumeRules, "summaryMustRetain">,
   roleCategory?: RoleCategory,
 ): string[] {
-  const normalized = normalizeWsText(summaryText);
+  const normalized = normalizeSummaryText(summaryText);
   const missing: string[] = [];
   for (const rule of rules.summaryMustRetain) {
     if (rule.roleCategories && (!roleCategory || !rule.roleCategories.includes(roleCategory))) {
       continue;
     }
-    if (rule.whenContains && !normalized.includes(normalizeWsText(rule.whenContains))) {
+    if (rule.whenContains && !matchesSummaryTrigger(summaryText, rule.whenContains)) {
       continue;
     }
-    if (!normalized.includes(normalizeWsText(rule.phrase))) {
+    if (!normalized.includes(normalizeSummaryText(rule.phrase))) {
       missing.push(rule.phrase);
     }
   }
